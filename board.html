@@ -638,19 +638,32 @@
     if (t.off) return false;
     if (prefs.capOff[t.id]) return false;
     if (prefs.capOn[t.id]) return true;
-    return !!t.lead && t.scheduled;
+    return !!t.lead;                       // every lead is working unless an event says he's off (or he's switched off here)
   }
-  // The day's unassigned jobs still need a truck: hand each one (biggest first) to the counted lead with the most open
-  // time, so the total and "what still fits" are what's really left. Jobs nobody has room for are listed as over.
-  function capShare(r, counted) {
-    var open = {}, took = {}, over = [];
-    counted.forEach(function (t) { open[t.id] = t.full_day ? 0 : t.open_min; took[t.id] = []; });
-    (r.unassigned || []).forEach(function (u) {
-      u.to = ""; var best = null; counted.forEach(function (t) { if (!t.full_day && (best === null || open[t.id] > open[best.id])) best = t; });
-      if (!best || open[best.id] <= 0) { over.push(u); return; }
-      open[best.id] -= u.full_day ? Math.max(u.rem, open[best.id]) : u.rem; took[best.id].push(u); u.to = best.short || best.name;
+  // The day in calls. Each counted lead has one call per arrival window (r.rounds); the day's unassigned jobs each take
+  // a call in their own window (spilling into the next when it's full; "anytime" jobs take the emptiest window).
+  // Returns per window: the leads free, the unassigned jobs landing there, and what's left.
+  function capCalls(r, counted) {
+    var rounds = (r.rounds || []).map(function (rd, i) {
+      return { label: rd.label, name: rd.name, closed: !!rd.closed, un: [], taken: 0,
+               free: counted.filter(function (t) { return t.slots && t.slots[i] && t.slots[i].s === "open"; }) };
     });
-    return { open: open, took: took, over: over };
+    function room(i) { return rounds[i].free.length - rounds[i].taken; }
+    var over = [];
+    (r.unassigned || []).forEach(function (u) {
+      u.fit = true; u.at = [];
+      var at = u.round;
+      if (at == null || at < 0) { at = 0; rounds.forEach(function (_, i) { if (room(i) > room(at)) at = i; }); }
+      for (var k = 0; k < (u.calls || 1); k++) {
+        var i = Math.min(rounds.length - 1, at + k);
+        while (i < rounds.length && room(i) <= 0) i++;
+        if (i >= rounds.length) { u.fit = false; break; }
+        rounds[i].taken++; if (rounds[i].un.indexOf(u) === -1) rounds[i].un.push(u); u.at.push(i);
+      }
+      if (!u.fit) over.push(u);
+    });
+    var open = 0; rounds.forEach(function (rd, i) { rd.open = Math.max(0, room(i)); open += rd.open; });
+    return { rounds: rounds, open: open, over: over };
   }
   function openRoom(fresh) {
     closeMenu();
@@ -673,41 +686,49 @@
   function renderRoom() {
     var r = S.room, sh = $("sheet"); sh.innerHTML = ""; sh.appendChild(el("div", "grab"));
     sh.appendChild(el("h3", null, "Room left " + (r.is_today ? "today" : dayLabel(r.date))));
-    var per = (r.typical_min || 90) + (r.drive_min || 0), span = Math.max(1, r.day_end - r.cursor);
-    var counted = r.techs.filter(capCounted), open = 0, fits = 0, share = capShare(r, counted);
-    function om(t) { return share.open.hasOwnProperty(t.id) ? share.open[t.id] : t.open_min; }   // open time after unassigned jobs
-    counted.forEach(function (t) { if (om(t) > 0) { open += om(t); fits += Math.floor(om(t) / per); } });
-    var nUn = (r.unassigned || []).length;
-    if (r.past) sh.appendChild(el("div", "kind", "That day is over."));
+    var counted = r.techs.filter(capCounted), C = capCalls(r, counted), nR = C.rounds.length, nUn = (r.unassigned || []).length;
+    function first(t) { return (t.short || t.name).split(" ")[0]; }
+    function openOf(t) { return (t.slots || []).filter(function (x) { return x.s === "open"; }).length; }
+    if (!nR) sh.appendChild(el("div", "msg warn", "The Dispatch script is an older version — redeploy it to see room by arrival window."));
+    else if (r.past) sh.appendChild(el("div", "kind", "That day is over."));
     else if (r.over) sh.appendChild(el("div", "kind", "The workday (" + hm(r.day_start) + "–" + hm(r.day_end) + ") is over — try tomorrow."));
     else {
-      var hero = el("div", "caphero"); hero.appendChild(el("b", null, (Math.round(open / 30) / 2) + " hrs")); hero.appendChild(el("span", null, "open across " + counted.length + " lead" + (counted.length === 1 ? "" : "s"))); sh.appendChild(hero);
-      sh.appendChild(el("div", "capfit" + (fits ? "" : " none"), fits ? "≈ " + fits + " more typical job" + (fits === 1 ? "" : "s") + " fit" : "No room for another typical job"));
-      if (nUn) sh.appendChild(el("div", "capsub", "After " + nUn + " unassigned job" + (nUn === 1 ? "" : "s") + " this day (≈ " + dur(r.unassigned_min) + " incl. drive)" + (share.over.length ? " — " + share.over.length + " of them don't fit anywhere" : "")));
-      sh.appendChild(el("div", "capsub", "A typical job is " + dur(r.typical_min) + " + " + dur(r.drive_min) + " drive · counting " + hm(r.cursor) + "–" + hm(r.day_end) + " · as of " + (r.loaded_at || "")));
+      var hero = el("div", "caphero"); hero.appendChild(el("b", null, C.open + (C.open === 1 ? " call" : " calls"))); hero.appendChild(el("span", null, "open across " + counted.length + " lead" + (counted.length === 1 ? "" : "s"))); sh.appendChild(hero);
+      sh.appendChild(el("div", "capfit" + (C.open ? "" : " none"), C.open ? "Room for " + C.open + " more job" + (C.open === 1 ? "" : "s") : "No room for another job"));
+      sh.appendChild(el("div", "capsub", (nUn ? "After " + nUn + " unassigned job" + (nUn === 1 ? "" : "s") + " this day" + (C.over.length ? " — " + C.over.length + " of them don't fit" : "") + " · " : "") + nR + " calls per lead · as of " + (r.loaded_at || "")));
+      // one row per arrival window
+      sh.appendChild(el("div", "ugrp", "By arrival window"));
+      var wb = el("div", "capfits");
+      C.rounds.forEach(function (rd) {
+        var row = el("div", "fr"), l = el("div", "l"); l.appendChild(el("b", null, rd.label + " · " + rd.name));
+        var sub = rd.closed ? "window has passed" : !rd.free.length ? "every lead has a job" + (rd.un.length ? " · " + rd.un.length + " unassigned" : "")
+          : rd.free.map(first).join(", ") + " free" + (rd.un.length ? " · − " + rd.un.length + " unassigned" : "");
+        l.appendChild(el("span", null, sub)); row.appendChild(l);
+        var tt = el("div", "t", rd.closed ? "—" : rd.open ? rd.open + " open" : "Full"); if (!rd.closed && !rd.open) tt.style.color = "var(--muted)";
+        row.appendChild(tt); wb.appendChild(row);
+      });
+      sh.appendChild(wb);
     }
-    if (r.learning) { var ln = el("div", "msg warn"); ln.id = "capLearn"; ln.style.margin = "0 0 8px"; sh.appendChild(ln); renderLearnNote(); }
+    if (r.learning) { var ln = el("div", "msg warn"); ln.id = "capLearn"; ln.style.margin = "8px 0"; sh.appendChild(ln); renderLearnNote(); }
 
+    var SLOT = { open: "open", job: "job", off: "off", blocked: "event", closed: "passed", behind: "running behind" };
     function card(t, dim) {
-      var o = om(t), full = !!t.full_day, cls = t.off ? "off" : full || (o <= 0 && o > -30) ? "full" : o < 0 ? "over" : "open";
+      var o = openOf(t), cls = t.off ? "off" : o ? "open" : "full";
       var c = el("button", "capcard " + cls + (dim ? " dim" : "")); c.type = "button";
       var nm = el("div", "nm"); var av = el("div", "av", t.initials || t.name.charAt(0)); av.style.setProperty("--c", t.color || "#4a6fa5"); nm.appendChild(av); nm.appendChild(document.createTextNode(t.short || t.name)); c.appendChild(nm);
       var big = el("div", "big");
       if (t.off) big.textContent = t.off_label || "Off";
       else if (r.past) big.textContent = "—";
-      else if (full) { big.textContent = "Full"; big.appendChild(el("small", null, t.full_day.hours + "h job")); }
-      else if (o < -30) { big.textContent = "−" + dur(o); big.appendChild(el("small", null, "over")); }
-      else if (o <= 0) big.textContent = "Full";
-      else { big.textContent = "+" + dur(o); var n = Math.floor(o / per); big.appendChild(el("small", null, n ? n + " job" + (n === 1 ? "" : "s") : "")); }
+      else if (t.full_day) { big.textContent = "Full"; big.appendChild(el("small", null, t.full_day.hours + "h job")); }
+      else if (!o) big.textContent = "Full";
+      else { big.textContent = o + " open"; big.appendChild(el("small", null, "of " + (t.slots || []).length)); }
       c.appendChild(big);
-      var st = t.off ? "" : !t.jobs ? "nothing scheduled" : t.left ? t.left + " of " + t.jobs + " left" + (t.finish_min != null && !r.past ? " · done ≈ " + hm(Math.min(t.finish_min, 1439)) : "") : "all " + t.jobs + " done";
-      var tk = (share.took[t.id] || []).length; if (tk && !t.off) st += " · +" + tk + " unassigned";
+      var st = t.off ? "" : !t.jobs ? "nothing assigned yet" : t.left ? t.left + " of " + t.jobs + " left" : "all " + t.jobs + " done";
+      if (!t.off && o && o < (t.slots || []).length) st = (t.slots || []).map(function (x, i) { return x.s === "open" ? r.rounds[i].label.split(" / ")[0] : null; }).filter(Boolean).join(", ") + " open";
       c.appendChild(el("div", "st", st));
-      if (!t.off && !r.past) {
-        var bar = el("div", "capbar"), used = Math.min(span, Math.max(0, (t.booked_min || 0) + (t.open_min - o))), blk = Math.min(span - used, Math.max(0, t.blocked_min || 0));
-        var i1 = el("i", "b1"); i1.style.width = (used / span * 100) + "%"; bar.appendChild(i1);
-        var i2 = el("i", "b2"); i2.style.width = (blk / span * 100) + "%"; bar.appendChild(i2);
-        var i3 = el("i", "b3"); i3.style.width = (Math.max(0, span - used - blk) / span * 100) + "%"; bar.appendChild(i3);
+      if (!t.off && !r.past && (t.slots || []).length) {
+        var bar = el("div", "capbar"); bar.style.gap = "3px"; bar.style.background = "transparent";
+        t.slots.forEach(function (x) { var seg = el("i", x.s === "open" ? "b3" : x.s === "job" ? "b1" : "b2"); seg.style.flex = "1"; seg.style.borderRadius = "4px"; bar.appendChild(seg); });
         c.appendChild(bar);
       }
       if (!t.lead && !t.off) c.appendChild(el("span", "pin", "helper"));
@@ -716,13 +737,15 @@
     }
     function detail(t) {
       var det = el("div", "capdet");
-      if (!t.items.length) det.appendChild(el("div", null, "Nothing on the schedule — open the whole workday if they're working."));
+      (t.slots || []).forEach(function (x, i) {
+        var d = el("div"); d.appendChild(el("b", null, r.rounds[i].label)); d.appendChild(document.createTextNode(" · " + (x.s === "job" ? "#" + x.n : SLOT[x.s] || x.s))); det.appendChild(d);
+      });
+      if (!t.items.length) det.appendChild(el("div", null, "Nothing assigned yet — counted as working. Switch him off below if he isn't."));
       t.items.forEach(function (x) {
         var d = el("div"); d.appendChild(el("b", null, (x.kind === "estimate" ? "Est " : "#") + x.number + " " + x.customer));
         d.appendChild(document.createTextNode(" · " + x.time + " · " + (x.state === "done" ? "done" : x.state === "work" ? "working, ≈ " + dur(x.rem) + " left" : x.state === "omw" ? "on the way, ≈ " + dur(x.rem) + " incl. drive" : "≈ " + dur(x.typical) + " + drive") + " · " + x.basis + (x.note ? " · ⚠ " + x.note : "")));
         det.appendChild(d);
       });
-      (share.took[t.id] || []).forEach(function (u) { var d = el("div"); d.appendChild(el("b", null, (u.kind === "estimate" ? "Est " : "#") + u.number + " " + u.customer + " (unassigned)")); d.appendChild(document.createTextNode(" · " + u.time + " · ≈ " + dur(u.typical) + " + drive · " + u.basis + " — counted here because " + (t.short || t.name).split(" ")[0] + " has the most room")); det.appendChild(d); });
       if (t.blocked_min) det.appendChild(el("div", null, "Events block " + dur(t.blocked_min) + "."));
       if (!t.off) {
         var tg = el("button", "incl" + (capCounted(t) ? " on" : ""), capCounted(t) ? "✓ Counted in the total" : "＋ Count in the total"); tg.type = "button";
@@ -736,26 +759,27 @@
       list.forEach(function (t) { var c = card(t, dim); if (S.capOpen === t.id) c.classList.add("on"); g.appendChild(c); if (S.capOpen === t.id) g.appendChild(detail(t)); });
       return g;
     }
-    var sorted = r.techs.slice().sort(function (a, b) { return (om(b) || 0) - (om(a) || 0); });
+    var sorted = r.techs.slice().sort(function (a, b) { return openOf(b) - openOf(a); });
     if (counted.length) { sh.appendChild(el("div", "ugrp", "Leads — tap one for the breakdown")); sh.appendChild(grid(sorted.filter(capCounted))); }
     if (nUn && !r.past) {
       sh.appendChild(el("div", "ugrp", "Unassigned this day (" + nUn + ")"));
       var ub = el("div", "capfits");
       r.unassigned.forEach(function (u) {
         var row = el("div", "fr"), l = el("div", "l"); l.appendChild(el("b", null, (u.kind === "estimate" ? "Est " : "#") + u.number + " " + u.customer));
-        l.appendChild(el("span", null, u.time + " · " + u.basis + " · " + (u.to ? "counted on " + u.to.split(" ")[0] : "no lead has room")));
-        row.appendChild(l); row.appendChild(el("div", "t", "≈ " + dur(u.rem))); ub.appendChild(row);
+        var where = !nR ? "" : !u.fit ? "no lead has a call open for it" : "takes " + (u.at || []).filter(function (v, i, a) { return a.indexOf(v) === i; }).map(function (i) { return r.rounds[i].label.split(" / ")[0]; }).join(" + ") + " call";
+        l.appendChild(el("span", null, u.time + " · " + where + " · " + u.basis));
+        row.appendChild(l); row.appendChild(el("div", "t", "≈ " + dur(u.typical))); ub.appendChild(row);
       });
       sh.appendChild(ub);
     }
-
-    if (!r.past && !r.over && (r.common || []).length) {
-      sh.appendChild(el("div", "ugrp", "What still fits"));
+    if (nR && !r.past && !r.over && (r.common || []).length) {
+      sh.appendChild(el("div", "ugrp", "How many calls a job takes"));
       var box = el("div", "capfits");
       r.common.slice(0, S.capAllFits ? 8 : 4).forEach(function (g) {
-        var need = g.min + r.drive_min, who = counted.filter(function (t) { return om(t) >= need; }).sort(function (a, b) { return om(b) - om(a); });
+        var need = Math.min(nR, Math.max(1, Math.round((g.min + r.drive_min) / (r.slot_min || 160))));
+        var who = counted.filter(function (t) { return openOf(t) >= need; });
         var row = el("div", "fr"), l = el("div", "l"); l.appendChild(el("b", null, g.label + (g.crew > 1 ? " · " + g.crew + " techs" : "")));
-        l.appendChild(el("span", null, who.length ? who.map(function (t) { return (t.short || t.name).split(" ")[0]; }).join(", ") : "nobody has " + dur(need) + " open"));
+        l.appendChild(el("span", null, (need === 1 ? "1 call" : need + " calls back to back") + " · " + (who.length ? who.map(first).join(", ") : "nobody has " + need + " open")));
         row.appendChild(l); var tt = el("div", "t", "≈ " + dur(g.min)); tt.appendChild(el("small", null, dur(g.p25) + "–" + dur(g.p75))); row.appendChild(tt); box.appendChild(row);
       });
       sh.appendChild(box);
@@ -763,11 +787,11 @@
     }
     var others = sorted.filter(function (t) { return !capCounted(t) && (t.lead || t.scheduled || t.off); });
     if (others.length) {
-      var ob = el("button", "capmore", (S.capOthers ? "Hide" : "Show") + " " + others.length + " not counted (off, helpers, nothing scheduled)"); ob.type = "button"; ob.onclick = function () { S.capOthers = !S.capOthers; renderRoom(); }; sh.appendChild(ob);
+      var ob = el("button", "capmore", (S.capOthers ? "Hide" : "Show") + " " + others.length + " not counted (off, helpers, switched off)"); ob.type = "button"; ob.onclick = function () { S.capOthers = !S.capOthers; renderRoom(); }; sh.appendChild(ob);
       if (S.capOthers) sh.appendChild(grid(others, true));
     }
     var si = r.stats_info;
-    sh.appendChild(el("div", "capnote", "Rough guide. Only lead techs count. Each unfinished job counts as the usual Start→Finish time for its kind of work (from " + (si ? si.used.toLocaleString() + " finished jobs since " + si.from : "defaults") + ") plus " + dur(r.drive_min) + " drive; a job booked for 6+ hours fills the day. Jobs in progress count only what's usually left. Leads with nothing assigned that day count as not working; jobs with no tech yet are handed to the leads with the most room."));
+    sh.appendChild(el("div", "capnote", "Rough guide. Each lead runs " + (nR || 3) + " calls a day: " + (r.rounds || []).map(function (x) { return x.label; }).join(", ") + ". Every lead counts unless an event marks him off — tap a lead to leave him out. A job fills the call its start time falls in; a long one (from " + (si ? si.used.toLocaleString() + " finished jobs since " + si.from : "defaults") + ") fills the next call too, and a job booked 6+ hours fills the day. Unassigned jobs take a call in their own window."));
     if ((r.warnings || []).length) sh.appendChild(el("div", "msg warn", "Some of the schedule couldn't load: " + r.warnings.join(" · ")));
     var acts = el("div", "acts");
     var rf = el("button", "btn", "Refresh"); rf.onclick = function () { openRoom(true); }; acts.appendChild(rf);
