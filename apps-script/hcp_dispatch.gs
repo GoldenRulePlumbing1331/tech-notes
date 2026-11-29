@@ -37,9 +37,12 @@
  *     CAP_DAY        = workday, default "08:00-16:00"
  *     CAP_LEADS      = comma-separated lead techs — the trucks that can take more work. A single word matches a first
  *                      name ("Dom"); two words match the full name. Default: Dom, Sam, Ed, Jay, Mark, Kevin, Matt, Pat, Donat
- *   A tech on a job booked for 6+ hours counts as full for the day. A lead with nothing assigned all day counts as not
- *   working that day. Jobs on the day with no tech yet (not started) still take time: their typical length + drive is
- *   handed to the leads with the most room before the total / "what still fits" is worked out.
+ *   Room is counted in CALLS, by arrival window. Each lead runs 3 calls a day: first call (arrive 8–8:30), late morning
+ *   (10–12 or 11–1) and early afternoon (12–2 or 1–3). A job fills the call its start time falls in; a long one (typical
+ *   length + drive well over a third of the day) fills the next call too; a job booked for 6+ hours fills all three.
+ *   Every lead counts as working unless an event that day says off / PTO / vacation / sick / leave — a lead with
+ *   nothing assigned yet has all three calls open. Jobs on the day with no tech yet (not started) take a call in their
+ *   own window. Today, windows that have passed are closed and a lead running behind loses the calls he can't reach.
  *   Run learnJobLengths() from the editor to see the numbers it learned; relearnJobLengths() starts over.
  *
  * Actions (POST JSON, all need "token" = the tech's access code):
@@ -467,6 +470,13 @@ const CAP = {
   DAY: '08:00-16:00',
   LEADS: 'Dom, Sam, Ed, Jay, Mark, Kevin, Matt, Pat, Donat',   // lead techs = the trucks; everyone else rides along (CAP_LEADS property overrides)
   FULL_DAY_MIN: 360,               // a job booked for 6+ hours fills that tech's day, whatever the typical length says
+  // The calls a lead runs in a day, by arrival window. A job belongs to the call its start time falls in (from ≤ start < to);
+  // core = the arrival window itself (an event covering half of it blocks the call); today the call closes at `close`.
+  ROUNDS: [
+    { label: '8–8:30', name: 'First call', from: 0, to: 570, core: [480, 570], close: 570 },             // "closer to 9" still counts
+    { label: '10–12 / 11–1', name: 'Late morning', from: 570, to: 720, core: [600, 780], close: 780 },
+    { label: '12–2 / 1–3', name: 'Early afternoon', from: 720, to: 1441, core: [720, 900], close: 900 },
+  ],
   OFF_RX: /\b(off|pto|vacation|vaca|sick|leave|holiday|out of office|ooo)\b/i,   // an event like this takes the tech out
   TECH_NOTES: "technician's notes",
   JOB_FIELDS_SINCE: '2026-10-01',  // job fields were reset then; the HCP job type is only trusted on jobs scheduled after this
@@ -638,6 +648,29 @@ function capIsLead_(name) {
   return list.some(x => x.indexOf(' ') !== -1 ? x === n : x === first);
 }
 
+/** Which call (index into CAP.ROUNDS) an item on the board belongs to, by its start time; -1 for an "anytime" item. */
+function capRound_(it) {
+  if (it.all_day) return -1;
+  for (let i = 0; i < CAP.ROUNDS.length; i++) if (it.smin >= CAP.ROUNDS[i].from && it.smin < CAP.ROUNDS[i].to) return i;
+  return CAP.ROUNDS.length - 1;
+}
+/** How many calls an item takes: all of them when booked 6+ hours, the calls a multi-day block covers, else by typical length + drive. */
+function capSlotsFor_(it, typical, drive, slotLen) {
+  const n = CAP.ROUNDS.length, booked = it.all_day ? 0 : it.emin - it.smin;
+  if (booked >= CAP.FULL_DAY_MIN) return n;
+  const mins = it.day_of && !it.all_day ? booked : typical + drive;
+  return Math.min(n, Math.max(1, Math.round(mins / slotLen)));
+}
+/** Marks `count` calls as taken starting at call `at` (-1 = the first free one); spills forward, then back. */
+function capFillSlots_(slots, at, count, number) {
+  const free = i => slots[i] && slots[i].s === 'open';
+  let i = at < 0 ? slots.findIndex((_, k) => free(k)) : at;
+  if (i < 0) return;
+  if (!free(i)) { const nx = slots.findIndex((_, k) => k > i && free(k)); if (nx < 0) return; i = nx; }   // two jobs in one window: the second runs into the next call
+  for (let k = i; k < slots.length && count > 0; k++) if (free(k)) { slots[k] = { s: 'job', n: String(number || '') }; count--; }
+  for (let k = i - 1; k >= 0 && count > 0; k--) if (free(k)) { slots[k] = { s: 'job', n: String(number || '') }; count--; }
+}
+
 /**
  * For one day: each tech's remaining work (typical length of every job not finished yet, plus drive time, minus time
  * already spent on a job in progress), time blocked by events, and the open time left in the workday.
@@ -653,6 +686,7 @@ function capCapacity_(date, fresh) {
   const nowM = isToday ? day.now_min : null;
   const cursor = isToday ? Math.min(endM, Math.max(startM, nowM)) : startM;
   const drive = stats ? stats.drive.med : CAP.DEFAULT_DRIVE;
+  const slotLen = Math.max(60, (endM - startM) / CAP.ROUNDS.length);       // one call's share of the workday
   const overlap = (a, b) => Math.max(0, Math.min(b, endM) - Math.max(a, cursor));
   // Line items of the day's unfinished jobs (so the Technician's Notes / parts can say what kind of job it is).
   const openIds = {}; (day.items || []).forEach(it => { if (it.kind === 'job' && !it.done && !/complete/i.test(it.status || '') && !past) openIds[it.job_id] = 1; });
@@ -687,9 +721,28 @@ function capCapacity_(date, fresh) {
     const avail = offAll ? 0 : Math.max(0, endM - cursor);
     if (fullDay && !offAll) rem = Math.max(rem, avail - blocked);   // a full-day job uses whatever is left of the day
     const open = offAll || fullDay ? 0 : avail - rem - blocked;
+
+    // The day as calls (arrival windows): which of this tech's calls are taken, blocked, closed or still open.
+    const slots = CAP.ROUNDS.map(() => ({ s: 'open', n: '' }));
+    work.slice().sort((a, b) => a.smin - b.smin).forEach(it => {
+      const row = rows.filter(x => x.number === it.number && x.time === it.time)[0] || {};
+      capFillSlots_(slots, capRound_(it), capSlotsFor_(it, row.typical || CAP.DEFAULT_JOB, drive, slotLen), it.number);
+    });
+    slots.forEach((sl, i) => {
+      if (sl.s !== 'open') return;
+      const core = CAP.ROUNDS[i].core, cov = ev => Math.max(0, Math.min(ev.emin, core[1]) - Math.max(ev.smin, core[0]));
+      if (offAll) sl.s = 'off';
+      else if (events.some(ev => !ev.all_day && cov(ev) >= (core[1] - core[0]) / 2)) sl.s = 'blocked';
+      else if (past || (isToday && nowM > CAP.ROUNDS[i].close)) sl.s = 'closed';
+    });
+    if (isToday && !offAll) {      // running behind: only as many calls as the hours left really allow, latest windows kept
+      let can = Math.max(0, Math.floor(open / (drive + (stats ? stats.all.med : CAP.DEFAULT_JOB))));
+      for (let i = slots.length - 1; i >= 0; i--) { if (slots[i].s !== 'open') continue; if (can > 0) can--; else slots[i].s = 'behind'; }
+    }
     techs.push({ id: t.id, name: t.name, short: t.short, initials: t.initials, color: t.color,
       truck: capIsLead_(t.name), lead: capIsLead_(t.name), scheduled: work.length > 0, off: offAll, off_label: offAll ? (offEv[0] || {}).title || 'Off' : '',
       full_day: fullDay ? { number: fullDay.number, customer: fullDay.customer, hours: Math.round((fullDay.emin - fullDay.smin) / 6) / 10 } : null,
+      slots: slots, open_calls: slots.filter(sl => sl.s === 'open').length,
       booked_min: Math.round(rem), avail_min: Math.round(avail),
       jobs: work.length, left: left, done: done, rem_min: Math.round(rem), blocked_min: Math.round(blocked), open_min: Math.round(open),
       finish_min: offAll ? null : fullDay ? endM : Math.round(cursor + rem + blocked), items: rows });
@@ -706,10 +759,12 @@ function capCapacity_(date, fresh) {
     if (booked >= CAP.FULL_DAY_MIN) { typ.min = Math.max(typ.min, booked); typ.basis = 'booked ' + Math.round(booked / 60 * 10) / 10 + ' h — full day'; }
     else if (it.day_of && !it.all_day) { typ.min = Math.max(30, booked); typ.basis = 'multi-day job — booked block'; }
     if (isToday && !it.all_day && it.emin <= cursor - 60) typ.basis += ' · its time slot has passed';
+    let rd = capRound_(it);                                                 // -1 = anytime: any call will do
+    if (isToday && rd >= 0) while (rd < CAP.ROUNDS.length - 1 && nowM > CAP.ROUNDS[rd].close) rd++;   // its window passed — it still needs the next one
     unassigned.push({ number: it.number, kind: it.kind, customer: it.customer, title: it.title, time: it.time, typical: typ.min, basis: typ.basis,
-                      rem: Math.round(drive + typ.min), full_day: booked >= CAP.FULL_DAY_MIN });
+                      rem: Math.round(drive + typ.min), full_day: booked >= CAP.FULL_DAY_MIN, round: rd, calls: capSlotsFor_(it, typ.min, drive, slotLen) });
   });
-  unassigned.sort((a, b) => b.rem - a.rem);
+  unassigned.sort((a, b) => (a.round < 0 ? 9 : a.round) - (b.round < 0 ? 9 : b.round) || b.rem - a.rem);
 
   // The most common kinds of work with their typical length, so the office can see what fits where.
   const common = stats ? Object.keys(stats.groups).map(k => stats.groups[k]).filter(g => g.n >= CAP.MIN_GROUP)
@@ -718,6 +773,7 @@ function capCapacity_(date, fresh) {
   return { date: date, label: day.label, today: day.today, is_today: isToday, past: past, now_min: nowM,
            day_start: startM, day_end: endM, cursor: cursor, over: isToday && nowM >= endM,
            drive_min: drive, typical_min: stats ? stats.all.med : CAP.DEFAULT_JOB, typical_range: stats ? [stats.all.p25, stats.all.p75] : null,
+           rounds: CAP.ROUNDS.map(r => ({ label: r.label, name: r.name, closed: past || (isToday && nowM > r.close) })), slot_min: Math.round(slotLen),
            common: common, techs: techs, unassigned: unassigned, unassigned_min: unassigned.reduce((t, u) => t + u.rem, 0), warnings: day.warnings || [], loaded_at: day.loaded_at,
            learning: learning, stats_info: stats ? { used: stats.used, seen: stats.seen, from: stats.from, at: dpFmt_(new Date(stats.at), 'MMM d'), via: stats.via || {} } : null,
            stats_stale: learning || Date.now() - stats.at > CAP.STATS_MAX_AGE_MS };
