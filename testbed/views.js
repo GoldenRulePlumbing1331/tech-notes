@@ -1,0 +1,179 @@
+/* Board views: Timeline and Map (with Stores), backend mocked. Usage: node views.js <root> [out-dir for screenshots]
+ * The page's clock is pinned to 10:30 AM today so "now", the open stretches and where each tech is don't depend on when this runs.
+ * The address lookups (Census, OpenStreetMap) and map tiles are answered here — nothing leaves the machine. */
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const mock = require("./mock");
+const ROOT = process.argv[2], OUT = process.argv[3] || "", PORT = 8769;
+const U = p => `http://localhost:${PORT}/${p}`;
+const results = [];
+function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name + (detail ? " — " + detail : "")); }
+
+const T = mock.TODAY;
+const TECHS = [["e1", "Dom Russo", "#1e88e5"], ["e2", "Sam Lee", "#43a047"], ["e3", "Ed Park", "#8e24aa"], ["e4", "Jay Cole", "#f4511e"], ["e5", "Mark Hill", "#6d4c41"], ["e6", "Kevin Roy", "#00897b"], ["e7", "Matt Dunn", "#c2185b"], ["e8", "Pat Wynn", "#5e35b1"], ["e9", "Donat Biro", "#3949ab"]]
+  .map(([id, name, color]) => ({ id, name, short: name.split(" ")[0] + " " + name.split(" ")[1][0] + ".", initials: name.split(" ").map(x => x[0]).join(""), color, role: "field tech" }));
+let n = 49400;
+function job(emp, smin, emin, customer, title, address, zip, lat, lng, extra) {
+  const num = String(n++);
+  return Object.assign({ id: "job_" + num, job_id: "job_" + num, kind: "job", number: num, title, customer, full_name: customer, company: "", address, zip, lat, lng, phone: "6105551212",
+    all_day: false, smin, emin, time: "", day_of: "", employee_ids: emp ? [emp] : [], amount: 350, estimate_amount: 0, status: "scheduled", omw: "", started: "", done: "", unit: "", type: "", tags: [],
+    url: "https://pro.housecallpro.com/app/jobs/job_" + num }, extra || {});
+}
+const ITEMS = [
+  job("e1", 480, 600, "SmithJane", "Water heater leak", "12 Main St, West Chester", "19380", 39.9607, -75.6055, { status: "complete unrated", started: "8:05 AM", done: "9:50 AM", done_m: 590 }),
+  job("e1", 780, 900, "LeeBob", "Sump pump install", "9 Oak Ln, Exton", "19341", 40.0290, -75.6208),
+  job("e2", 510, 720, "DoeJohn", "50 gal water heater", "40 Lake Rd, Downingtown", "19335", 40.0065, -75.7033, { status: "in progress", omw: "8:10 AM", started: "8:40 AM" }),
+  job("e3", 600, 720, "GreenAmy", "Kitchen sink clog", "7 Hill Rd, Malvern", "19355", 40.0362, -75.5138, { omw: "10:05 AM" }),
+  job("e3", 780, 840, "ParkTom", "Toilet rebuild", "88 King St, Malvern", "19355", 40.0340, -75.5270),
+  job("e4", 480, 960, "BuilderCo", "Rough-in, new construction", "300 Farm Ln, Kennett Square", "19348", 39.8468, -75.7116, { status: "in progress", started: "8:02 AM" }),
+  job("e5", 480, 570, "WhiteSue", "Hose bib replacement", "5 Elm St, West Chester", "19382", 39.9440, -75.6100, { status: "complete unrated", done: "9:20 AM", done_m: 560 }),
+  job("e5", 600, 720, "BrownAl", "Faucet install", "21 Mill Rd, Glen Mills", "19342", 39.9010, -75.4990),
+  job("e5", 660, 780, "ReedKay", "Shower valve", "30 Dale Ave, West Chester", "19382", 39.9300, -75.5800),          // overlaps: two lanes
+  job("e6", 720, 840, "NoPinNed", "Water softener service", "1319 Pottstown Pike, West Chester", "19380", null, null),   // HCP sent no location: looked up
+  job("", 600, 720, "AdamsRay", "Leaking faucet", "14 Pine St, Phoenixville", "19460", 40.1304, -75.5149),
+  job("", 720, 840, "CruzEva", "Garbage disposal", "2 Bell Ct, West Chester", "19380", 39.9750, -75.5900),
+  job("", 780, 900, "FordIke", "Running toilet", "77 Vale Rd, Coatesville", "19320", 39.9832, -75.8238),
+  { id: "ev1:" + T, kind: "event", number: "", title: "Emergency Phone", customer: "", note: "", address: "", all_day: true, smin: 0, emin: 1440, time: "All day", employee_ids: ["e2"], amount: 0, status: "event", omw: "", started: "", done: "", unit: "", type: "", url: "" },
+  { id: "ev2:" + T, kind: "event", number: "", title: "PTO", customer: "", note: "", address: "", all_day: true, smin: 0, emin: 1440, time: "All day", employee_ids: ["e7"], amount: 0, status: "event", omw: "", started: "", done: "", unit: "", type: "", url: "" },
+  { id: "ev3:" + T, kind: "event", number: "", title: "Truck inspection", customer: "", note: "", address: "", all_day: false, smin: 840, emin: 900, time: "2:00 PM–3:00 PM", employee_ids: ["e6"], amount: 0, status: "event", omw: "", started: "", done: "", unit: "", type: "", url: "" },
+];
+const DAY = { ok: true, who: "Kyle Hunt", me: "e1", can_dispatch: true, date: T, label: "Today", today: T, now_min: 630, techs: TECHS, items: ITEMS, warnings: [], events_stale: false, loaded_at: "10:30 AM" };
+
+process.on("unhandledRejection", e => { console.log(results.join("\n")); console.log("CRASH " + (e && e.message || e).split("\n")[0]); process.exit(2); });
+(async () => {
+  const srv = spawn("node", [path.join(__dirname, "serve.js"), ROOT, String(PORT)], { stdio: "ignore" });
+  await new Promise(r => setTimeout(r, 600));
+  const browser = await chromium.launch();
+  const geoAsked = [];
+  async function open(viewport) {
+    const ctx = await browser.newContext({ viewport, serviceWorkers: "block", timezoneId: "America/New_York", deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    const errs = []; page.on("pageerror", e => errs.push(e.message)); page.on("dialog", d => d.accept());
+    await page.clock.setFixedTime(new Date(T + "T10:30:00-05:00"));
+    await mock.install(page, path.join(ROOT, "config.js"), { online: true }, []);
+    await page.route("https://script.google.com/**", async route => {       // registered later, so asked first
+      let p = {}; try { p = JSON.parse(route.request().postData() || "{}"); } catch (e) {}
+      if (p.action === "day") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({}, DAY, { date: p.date || T })) });
+      return route.fallback();
+    });
+    await page.route("https://geocoding.geo.census.gov/**", route => {
+      const u = new URL(route.request().url()), a = u.searchParams.get("address") || ""; geoAsked.push("census: " + a);
+      const hit = /pottstown pike/i.test(a) ? [{ coordinates: { x: -75.6012, y: 39.9921 } }] : /lancaster/i.test(a) ? [{ coordinates: { x: -75.7000, y: 40.0100 } }] : [];   // "no match" for the rest
+      return route.fulfill({ status: 200, contentType: "text/javascript", body: u.searchParams.get("callback") + "(" + JSON.stringify({ result: { addressMatches: hit } }) + ")" });
+    });
+    await page.route("https://nominatim.openstreetmap.org/**", route => {
+      const a = new URL(route.request().url()).searchParams.get("q") || ""; geoAsked.push("osm: " + a);
+      const lat = 39.9 + (a.length % 20) / 100, lon = -75.75 + (a.charCodeAt(0) % 20) / 100;
+      return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(/hatton/i.test(a) ? [] : [{ lat: String(lat), lon: String(lon) }]) });
+    });
+    await page.route("https://tile.openstreetmap.org/**", route => route.abort());
+    await page.goto(U("home.html")); await page.fill("#code", mock.GOOD); await page.click("#codeGo"); await page.waitForTimeout(400);
+    await page.goto(U("board.html")); await page.waitForTimeout(900);
+    return { ctx, page, errs };
+  }
+  const shot = async (page, name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: path.join(OUT, name) }); } };
+
+  // ---------- phone ----------
+  let { ctx, page, errs } = await open({ width: 412, height: 915 });
+  const count = sel => page.locator(sel).count();
+  const shut = async () => { const b = page.locator("#sheet .btn", { hasText: "Close" }); if (await b.isVisible()) await b.click(); };
+  const texts = sel => page.locator(sel).allTextContents();
+  ok("grid still the default view", await page.locator("#grid").isVisible() && !(await page.locator("#tl").isVisible()) && (await count("#grid .blk.job")) >= 10);
+  ok("view buttons fit on one row with My jobs, totals on their own line", await page.evaluate(() => { const s = document.querySelector("#viewSeg").getBoundingClientRect(), m = document.querySelector("#mineSeg").getBoundingClientRect(), t = document.querySelector("#sum"); return Math.abs(s.top - m.top) < 4 && s.right <= window.innerWidth && t.scrollWidth <= t.clientWidth; }));
+
+  await page.click("#vTime"); await page.waitForTimeout(300);
+  const rows = await count("#tl .tln");
+  ok("timeline: one row per tech on the schedule + Unassigned", rows === 8, String(rows));
+  ok("timeline: the whole day fits the phone's width at 1×", await page.evaluate(() => { const s = document.querySelector("#scroller"); return s.scrollWidth <= s.clientWidth + 1; }));
+  ok("timeline: every row on one screen", await page.evaluate(() => { const r = [...document.querySelectorAll("#tl .tln")].pop().getBoundingClientRect(); return r.bottom <= window.innerHeight; }));
+  ok("timeline: job bars drawn", (await count("#tl .tlb.job")) === 13, String(await count("#tl .tlb.job")));
+  const ops = await texts("#tl .tln .op");
+  ok("timeline: open time per tech", ops.slice(1).join("|") === "3.5h open|3h open|Booked|2.5h open|3h open|Off|4h open", ops.join(" | "));
+  ok("timeline: unassigned row counts what needs a tech", /3 need a tech/.test(ops[0]), ops[0]);
+  ok("timeline: the side labels aren't cut off", await page.evaluate(() => [...document.querySelectorAll("#tl .tln .op, #tl .tln .nm span, #tl .tlgap")].every(e => e.scrollWidth <= e.clientWidth + 1)), await page.evaluate(() => [...document.querySelectorAll("#tl .tln .op, #tl .tln .nm span, #tl .tlgap")].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent).join(",")));
+  ok("timeline: PTO shows as Off with no open stretch", ops.some(t => t === "Off") && (await count("#tl .tlt.off .tlgap")) === 0 && (await count("#tl .tlt.off")) === 1);
+  ok("timeline: open stretches are labelled", (await texts("#tl .tlgap")).some(t => /^\+\d/.test(t)), (await texts("#tl .tlgap")).join(","));
+  ok("timeline: overlapping jobs share the row", await page.evaluate(() => { const b = [...document.querySelectorAll("#tl .tlb")].filter(x => /BrownAl|ReedKay/.test(x.textContent)).map(x => x.getBoundingClientRect()); return b.length === 2 && b[0].bottom <= b[1].top + 1; }));
+  ok("timeline: now line + time", (await count("#tl .tlnow")) === rows && /10:30/.test((await texts("#tl .tlax .nowlbl"))[0] || ""));
+  ok("timeline: all-day items sit above the bars", (await texts("#tl .tlad button")).sort().join("|") === "Emergency Phone|PTO");
+  await shot(page, "timeline-phone.png");
+  await page.locator("#tl .tlb.job", { hasText: "DoeJohn" }).click(); await page.waitForTimeout(250);
+  ok("timeline: tapping a job opens its sheet", await page.locator("#sheet").isVisible() && /DoeJohn/.test(await page.locator("#sheet h3").textContent()));
+  await shut(); await page.waitForTimeout(200);
+  await page.click("#fit"); await page.waitForTimeout(250);
+  ok("timeline: ⇔ zooms the hours", /2×/.test(await page.locator("#fit").textContent()) && await page.evaluate(() => { const s = document.querySelector("#scroller"); return s.scrollWidth > s.clientWidth * 1.5 && s.scrollLeft > 0; }));
+  await page.click("#fit"); await page.click("#fit"); await page.waitForTimeout(200);
+
+  await page.click("#vMap"); await page.waitForFunction(() => window.L && document.querySelectorAll("#map .mp.tech").length > 0, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(1800);   // the one job with no location is looked up
+  ok("map: a pin per located tech", (await count("#map .mp.tech")) === 6, String(await count("#map .mp.tech")));
+  ok("map: numbered pins for the unassigned jobs", (await texts("#map .mp.un")).sort().join("") === "123");
+  ok("map: a job HCP sent no location for is looked up (Census only)", geoAsked.some(a => /^census: 1319 Pottstown Pike, West Chester, PA 19380/.test(a)) && !geoAsked.some(a => /^osm:.*1319/.test(a)) && (await count("#map .mp.dot")) === 8, geoAsked.join(" ; "));
+  const order = async () => (await texts("#mapSide .row .bd b")).slice(0, 3).join(",");
+  ok("map: by arrival time", (await order()) === "AdamsRay,CruzEva,FordIke", await order());
+  const miles0 = (await texts("#mapSide .row .am")).slice(0, 3);
+  ok("map: distance and the closest tech on each job", miles0.every(t => /^\d+(\.\d)? mi[A-Z][a-z]+$/.test(t)), miles0.join(" | "));
+  await page.click("#mByDist"); await page.waitForTimeout(250);
+  const d1 = (await texts("#mapSide .row .am")).slice(0, 3).map(t => parseFloat(t));
+  ok("map: Closest puts the nearest job first, whatever its window", d1[0] <= d1[1] && d1[1] <= d1[2] && (await order()) !== "AdamsRay,CruzEva,FordIke", (await order()) + " " + d1.join(","));
+  ok("map: pin numbers follow the list", await page.evaluate(() => document.querySelector("#mapSide .row .mnum").textContent === "1"));
+  await page.selectOption("#mFrom", "e4"); await page.waitForTimeout(300);
+  const d2 = (await texts("#mapSide .row .am")).slice(0, 3);
+  ok("map: measure from one tech", d2.every(t => /^\d+(\.\d)? mi$/.test(t)) && /Miles are from Jay/.test(await page.locator("#mapSide").textContent()) && (await count("#map .mp.tech.org")) === 1, d2.join(" | "));
+  await page.selectOption("#mFrom", "near"); await page.click("#mByTime"); await page.waitForTimeout(200);
+  await shot(page, "map-phone.png");
+
+  await page.click("#mStores"); await page.waitForTimeout(6500);   // store addresses without a lat/lng are looked up, one a second
+  const stores = await count("#mapSide .mnum.st");
+  ok("stores: every store in config.js is listed", stores === 12, String(stores));
+  ok("stores: pins for the located ones", (await count("#map .mp.store")) >= 10, String(await count("#map .mp.store")));
+  ok("stores: business addresses fall back to OpenStreetMap", geoAsked.some(a => /^osm: 690 Lancaster Pike/.test(a)) === false && geoAsked.some(a => /^osm: 561 Hepburn/.test(a)), geoAsked.filter(a => /^osm/.test(a)).length + " osm lookups");
+  const sd = (await page.locator("#mapSide .mhead + .row .am, #mapSide .row:has(.mnum.st) .am").allTextContents()).map(t => parseFloat(t)).filter(x => !isNaN(x));
+  ok("stores: nearest first", sd.length >= 10 && sd.every((v, i) => !i || sd[i - 1] <= v), sd.join(","));
+  ok("stores: one with no pin still listed", (await texts("#mapSide .row:has(.mnum.st) .am")).some(t => /no pin/.test(t)));
+  await page.locator("#mapSide .row:has(.mnum.st)", { hasText: "Home Depot — Downingtown" }).click(); await page.waitForTimeout(250);
+  const hrefs = await page.locator("#sheet .acts a").evaluateAll(a => a.map(x => x.textContent + " → " + x.getAttribute("href")));
+  ok("store sheet: call, directions, that store's page, pro desk", hrefs.length === 4 && /Call store → tel:6105183330/.test(hrefs[0]) && /Directions → https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=965%20E%20Lancaster%20Ave/.test(hrefs[1])
+    && /Store website → https:\/\/www\.homedepot\.com\/l\/4137/.test(hrefs[2]) && /Call Pro Desk → tel:6105186180/.test(hrefs[3]), hrefs.join(" ; "));
+  await shot(page, "store-sheet-phone.png");
+  await shut(); await page.waitForTimeout(200);
+  await page.locator("#mapSide .row:has(.mnum.st)", { hasText: "Brandywine Ace" }).click(); await page.waitForTimeout(250);
+  ok("store sheet: no page on file → Find website", /Find website/.test(await page.locator("#sheet .acts").textContent()) && (await count("#sheet .acts a")) === 3);
+  await shut(); await page.waitForTimeout(200);
+  await page.locator("#map .mp.store").first().dispatchEvent("click"); await page.waitForTimeout(250);
+  ok("stores: tapping a pin opens the same sheet", await page.locator("#sheet").isVisible() && (await count("#sheet .acts a")) >= 3);
+  await shut(); await page.waitForTimeout(200);
+  await shot(page, "map-stores-phone.png");
+  await page.locator("#map .mp.un").first().dispatchEvent("click"); await page.waitForTimeout(250);
+  ok("map: tapping a job pin opens the job", await page.locator("#sheet").isVisible() && /Job #/.test(await page.locator("#sheet .kind").textContent()));
+  await shut();
+  await page.reload(); await page.waitForTimeout(1500);
+  ok("the view and Stores choice are remembered", await page.locator("#mapv").isVisible() && (await count("#mapSide .mnum.st")) === 12 && (await count("#map .mp.store")) >= 10);
+  await page.click("#vMine"); await page.waitForTimeout(300);
+  ok("My jobs: just that tech on the map, unassigned still listed", (await count("#map .mp.tech")) === 1 && (await count("#mapSide .row:has(.mnum:not(.st))")) === 3);
+  await page.click("#vAll"); await page.click("#vList"); await page.waitForTimeout(200);
+  ok("List and Grid still work", await page.locator("#list").isVisible() && (await count("#list .tcard")) >= 7);
+  await page.click("#vGrid"); await page.waitForTimeout(200);
+  ok("no script errors (phone)", errs.length === 0, errs.join(" | "));
+  await ctx.close();
+
+  // ---------- desktop ----------
+  ({ ctx, page, errs } = await open({ width: 1366, height: 800 }));
+  await page.click("#vTime"); await page.waitForTimeout(300);
+  ok("desktop timeline: fits, bars show a second line", await page.evaluate(() => { const s = document.querySelector("#scroller"); return s.scrollWidth <= s.clientWidth + 1 && document.querySelectorAll("#tl .tlb span").length > 5; }));
+  ok("desktop timeline: jobs can be dragged to a tech", (await page.locator('#tl .tlb.job[draggable="true"]').count()) === 13);
+  await shot(page, "timeline-desktop.png");
+  await page.click("#vMap"); await page.waitForFunction(() => window.L && document.querySelectorAll("#map .mp.tech").length > 0, null, { timeout: 8000 }).catch(() => {});
+  await page.click("#mStores"); await page.waitForTimeout(6500);
+  ok("desktop map: list beside the map", await page.evaluate(() => { const a = document.querySelector("#map").getBoundingClientRect(), b = document.querySelector("#mapSide").getBoundingClientRect(); return b.left >= a.right - 1 && a.width > 600; }));
+  await shot(page, "map-desktop.png");
+  ok("no script errors (desktop)", errs.length === 0, errs.join(" | "));
+
+  await browser.close(); srv.kill();
+  console.log(results.join("\n"));
+  const failed = results.filter(r => r.startsWith("FAIL")).length;
+  console.log(`\n${results.length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();
