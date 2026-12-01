@@ -294,6 +294,75 @@
   .incl.on { background: var(--brand); color: #fff; border-color: var(--brand); }
   footer { text-align: center; font-size: 13px; color: var(--muted); padding: 10px 0 16px; }
   footer a { color: inherit; }
+  .sub { flex-wrap: wrap; row-gap: 6px; }
+  @media (max-width: 480px) { .seg button { padding: 6px 8px; } .sub .sum { flex: 1 0 100%; order: 2; } }   /* four views: the day's totals get their own line on a phone */
+
+  /* timeline view: techs down the side, hours across */
+  #tl { display: grid; position: relative; --tlname: 84px; --tlrow: 46px; --tlh: 30px; }
+  .tlc, .tln { position: sticky; left: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .tlc { top: 0; z-index: 12; background: var(--bg); }
+  .tlax { position: sticky; top: 0; z-index: 10; height: 22px; background: var(--card); border-bottom: 1px solid var(--line); }
+  .tlax span { position: absolute; top: 4px; font-size: 11px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+  .tlax .nowlbl { color: #fff; background: var(--now); border-radius: 4px; padding: 0 3px; font-weight: 700; top: 3px; z-index: 2; }
+  .tln { z-index: 6; height: var(--tlrow); padding: 5px 6px 0; cursor: pointer; min-width: 0; overflow: hidden; background: var(--card); }
+  .tln .nm { display: flex; align-items: center; gap: 5px; font-weight: 750; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+  .tln .nm .av { width: 20px; height: 20px; font-size: 9.5px; }
+  .tln .nm span { overflow: hidden; text-overflow: ellipsis; }
+  .tln .op { font-size: 11px; font-weight: 700; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .tln .op.open { color: var(--work); } .tln .op.need { color: var(--warn-ink); }
+  .tlt { position: relative; height: var(--tlrow); border-bottom: 1px solid var(--line);
+         background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px); background-size: var(--tlh) 100%; }
+  .tlt.off { background: repeating-linear-gradient(135deg, var(--soft), var(--soft) 6px, var(--card) 6px, var(--card) 12px); }
+  .tlgap { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; background: rgba(30, 142, 62, .15); border: 1px dashed rgba(30, 142, 62, .6);
+           color: var(--ok-ink); font-size: 11px; font-weight: 750; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; pointer-events: none; }
+  .tlb { position: absolute; border-radius: 6px; padding: 1px 4px 1px 5px; overflow: hidden; cursor: pointer; text-align: left; white-space: nowrap;
+         border: 1px solid var(--line); border-left: 4px solid var(--c, #8a94a6); background: var(--tint, var(--card)); color: var(--ink); font-size: 11.5px; line-height: 1.25; z-index: 2; }
+  .tlb:active { filter: brightness(.95); }
+  .tlb b { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
+  .tlb span { display: block; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
+  .tlb.omw { border-left-color: var(--omw); } .tlb.work { border-left-color: var(--work); box-shadow: 0 0 0 1px var(--work) inset; } .tlb.done { opacity: .55; }
+  .tlb.est { border-style: dashed; border-left-style: solid; }
+  .tlb.event { background: repeating-linear-gradient(135deg, var(--soft), var(--soft) 6px, var(--card) 6px, var(--card) 12px); border-left-color: var(--done); }
+  .tlb.un { border-left-color: var(--omw); background: var(--warn-bg); }
+  .tlb.dragging { opacity: .45; }
+  @media (hover: hover) and (pointer: fine) { .tlb.job[draggable="true"] { cursor: grab; } }
+  .tlnow { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--now); z-index: 4; pointer-events: none; }
+  .tlad { position: absolute; left: 3px; right: 3px; top: 2px; height: 14px; z-index: 3; display: flex; gap: 3px; overflow: hidden; }
+  .tlad button { flex: 0 1 auto; min-width: 0; border: 1px solid var(--line); border-left: 3px solid var(--done); background: var(--soft); color: var(--ink); border-radius: 4px; padding: 0 5px;
+                 font-size: 10px; font-weight: 650; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .tlt.over, .tln.over { background-color: rgba(242, 182, 50, .22); box-shadow: 0 0 0 2px var(--accent) inset; }
+  .tlt.nodrop { background-color: rgba(211, 47, 47, .08); }
+  .tlfoot { grid-column: 1 / -1; position: sticky; left: 0; font-size: 12px; color: var(--muted); padding: 8px 10px 16px; line-height: 1.4; }
+  @media (prefers-color-scheme: dark) { .tlgap { color: #9be5b3; background: rgba(76, 194, 116, .16); border-color: rgba(76, 194, 116, .6); } }
+
+  /* map view: where the techs are, unassigned jobs by arrival time or by distance, nearby stores */
+  #mapv { display: flex; flex-direction: column; margin-top: 4px; border-top: 1px solid var(--line); }
+  #map { position: relative; z-index: 0; isolation: isolate; flex: 0 0 44%; min-height: 210px; background: var(--soft); }
+  #map .empty { padding: 60px 20px; }
+  #mapSide { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 10px 10px 24px; background: var(--card); }
+  @media (min-width: 900px) { #mapv { flex-direction: row; } #map { flex: 1; } #mapSide { flex: 0 0 410px; border-left: 1px solid var(--line); } }
+  .mbar { display: flex; align-items: center; gap: 8px; }
+  .mbar label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; font-size: 13px; color: var(--muted); font-weight: 650; white-space: nowrap; }
+  .mbar select { flex: 1; min-width: 0; font: inherit; font-size: 15px; font-weight: 650; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; }
+  .mbar .chip { height: 36px; }
+  .mhead { display: flex; align-items: center; gap: 8px; padding: 14px 0 4px; }
+  .mhead b { flex: 1; min-width: 0; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
+  #mapSide .row { padding: 9px 0; }
+  #mapSide .row .tm { width: 58px; }
+  #mapSide .row .am small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
+  .mnum { flex: none; width: 24px; height: 24px; border-radius: 7px; background: #e69500; color: #1a1300; font-weight: 800; font-size: 12px; display: grid; place-items: center; margin-top: 1px; }
+  .mnum.st { background: #263238; color: #fff; font-size: 10px; letter-spacing: -.02em; }
+  .mnum.none { background: var(--soft); color: var(--muted); }
+  .mnote { font-size: 13px; color: var(--muted); padding: 6px 0; }
+  .mp { display: grid; place-items: center; background: none; border: 0; }
+  .mp > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--c, #4a6fa5); color: #fff; border: 2px solid #fff;
+               font: 800 11px/1 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
+  .mp.un > span { border-radius: 8px; background: #e69500; color: #1a1300; font-size: 12px; }
+  .mp.dot > span { border-width: 1.5px; opacity: .9; }
+  .mp.store > span { border-radius: 7px; background: #263238; font-size: 10px; letter-spacing: -.02em; }
+  .mp.gps > span { background: #1a73e8; }
+  .mp.shop > span { border-radius: 7px; background: var(--brand); color: var(--accent); font-size: 10px; }
+  .mp.org > span { box-shadow: 0 0 0 3px var(--accent), 0 1px 5px rgba(0, 0, 0, .45); }
   /* "No signal" strip (gr-common.js) */
   #grNet { margin: 8px 10px 0; border-radius: 10px; padding: 9px 12px; font-size: 14px; font-weight: 650; background: var(--warn-bg); color: var(--warn-ink); }
   #codeCard .status { display: none; white-space: pre-wrap; border-radius: 10px; padding: 9px 12px; margin-top: 10px; font-size: 14px; }
@@ -331,12 +400,13 @@
       <button class="small" id="fit" title="Columns per screen">⇔ 2</button>
       <button class="small hidden" id="outBtn" title="Waiting to send"></button>
       <div class="seg hidden" id="mineSeg"><button id="vMine">My jobs</button><button id="vAll" class="on">All</button></div>
-      <div class="seg"><button id="vGrid" class="on">Grid</button><button id="vList">List</button></div>
+      <div class="seg" id="viewSeg"><button id="vGrid" class="on">Grid</button><button id="vTime" title="Techs down the side, hours across — everyone on one screen">Timeline</button><button id="vList">List</button><button id="vMap" title="Where the techs are, unassigned jobs by distance, nearby stores">Map</button></div>
     </div>
   </div>
   <div class="msg hidden" id="msg"></div>
-  <div id="scroller"><div id="grid"></div></div>
+  <div id="scroller"><div id="grid"></div><div id="tl" class="hidden"></div></div>
   <div id="list" class="hidden"></div>
+  <div id="mapv" class="hidden"><div id="map"></div><div id="mapSide"></div></div>
   <footer id="foot"><a href="dispatch.html">Move a job by voice →</a> · <a href="#" id="forget">Change code</a></footer>
 </div>
 
@@ -982,25 +1052,409 @@
     });
   }
 
+  // ---------- render: timeline (techs down the side, hours across) ----------
+  var OFF_RX = /\b(off|pto|vacation|vaca|sick|leave|holiday|out of office|ooo)\b/i;   // the same words Room left reads as a day off
+  var WORKDAY = [480, 960];                                                             // 8:00–4:00, the day Room left counts
+  function dayBounds() { var r = S.room; return r && r.date === S.date && r.day_end > r.day_start ? [r.day_start, r.day_end] : WORKDAY; }
+  function isOff(c) { return c.items.some(function (it) { return it.kind === "event" && (it.all_day || it.emin - it.smin >= 360) && OFF_RX.test(it.title || ""); }); }
+  // Stretches of the workday with nothing on this tech's schedule — from now on, when the day is today.
+  function openGaps(c) {
+    var d = S.data, b = dayBounds(), from = b[0], to = b[1], today = d.date === d.today, nm = nowMin();
+    if (d.date < d.today || isOff(c)) return [];
+    if (today) from = Math.max(from, Math.ceil(nm / 15) * 15);
+    if (from >= to) return [];
+    var busy = [];
+    c.items.forEach(function (it) {
+      if (it.all_day) return;
+      var s = stateOf(it), a = it.smin, e = it.emin;
+      if (s === "done") return;                                                               // finished: whatever is left of its slot is free
+      if (today && s === "work") e = Math.max(e, nm + 30);                                    // running past its slot
+      else if (today && s === "omw") e = Math.max(e, nm + 60);
+      else if (today && s === "sched" && e <= nm) { a = nm; e = nm + (it.emin - it.smin); }   // not started and its slot has passed: still to do
+      busy.push([a, e]);
+    });
+    busy.sort(function (x, y) { return x[0] - y[0]; });
+    var gaps = [], at = from;
+    busy.forEach(function (x) { if (x[0] - at >= 30) gaps.push([at, Math.min(x[0], to)]); at = Math.max(at, x[1]); });
+    if (to - at >= 30) gaps.push([at, to]);
+    return gaps.filter(function (g) { return g[1] - g[0] >= 30; });
+  }
+  function hrs(min) { return (Math.round(min / 30) / 2) + "h"; }   // 150 → "2.5h": short enough for a phone-width bar
+  function renderTimeline() {
+    var g = $("tl"); g.innerHTML = "";
+    var d = S.data; if (!d) return;
+    var cols = visible(columns()), sc = $("scroller"), scW = sc.clientWidth || window.innerWidth;
+    if (!cols.length) { g.style.gridTemplateColumns = "1fr"; g.appendChild(el("div", "empty", mineOn() ? "Nothing on your schedule for " + dayLabel(S.date) + "." : (d.items || []).length ? "Every tech is switched off. Tap a name above." : "Nothing on the schedule for " + dayLabel(S.date) + ".")); return; }
+    var timed = (d.items || []).filter(function (it) { return !it.all_day; });
+    var startH = 7, endH = 18, showNow = d.date === d.today, past = d.date < d.today, nm = nowMin();
+    timed.forEach(function (it) { startH = Math.min(startH, Math.floor(it.smin / 60)); endH = Math.max(endH, Math.ceil(it.emin / 60)); });
+    if (showNow) { startH = Math.min(startH, Math.floor(nm / 60)); endH = Math.max(endH, Math.ceil((nm + 1) / 60)); }
+    startH = Math.max(0, startH); endH = Math.min(24, Math.max(endH, startH + 1));
+    var hours = endH - startH, top0 = startH * 60, zoom = prefs.tlz || 1, rowH = 46;
+    var nameW = Math.min(116, Math.max(86, Math.round(scW * 0.21)));
+    var hw = Math.max(20, Math.floor((scW - nameW - 1) / hours * zoom)), W = hw * hours;   // 1× = the whole day fits the screen
+    function x(m) { return (m - top0) / 60 * hw; }
+    g.style.setProperty("--tlname", nameW + "px"); g.style.setProperty("--tlh", hw + "px");
+    g.style.gridTemplateColumns = nameW + "px " + W + "px";
+    var nowX = x(nm), nowOn = showNow && nowX >= 0 && nowX <= W;
+
+    g.appendChild(el("div", "tlc"));
+    var ax = el("div", "tlax");
+    for (var h = startH + 1; h < endH; h++) {
+      if (hw < 30 && h % 2) continue;                                   // tight: label every other hour
+      var px = (h - startH) * hw; if (nowOn && Math.abs(px - nowX) < 24) continue;   // don't print under the red time
+      var lab = el("span", null, hm(h * 60)); lab.style.left = px + "px"; ax.appendChild(lab);
+    }
+    if (nowOn) { var nl = el("span", "nowlbl", hm(nm, false)); nl.style.left = Math.min(W - 18, Math.max(18, nowX)) + "px"; ax.appendChild(nl); }
+    g.appendChild(ax);
+
+    var bounds = dayBounds();
+    cols.forEach(function (c) {
+      var un = c.id === UN, off = !un && isOff(c), gaps = un ? [] : openGaps(c), open = 0, w = work(c.items), wn = whereNow(c);
+      gaps.forEach(function (gp) { open += gp[1] - gp[0]; });
+      var n = el("div", "tln"); n.style.setProperty("--c", c.color);
+      var nmEl = el("div", "nm"); if (!un) nmEl.appendChild(el("div", "av", c.initials)); nmEl.appendChild(el("span", null, c.short)); n.appendChild(nmEl);
+      var left = w.filter(function (it) { return stateOf(it) !== "done"; }).length;
+      if (un) n.appendChild(el("div", "op" + (left ? " need" : ""), left ? left + (left === 1 ? " needs a tech" : " need a tech") : "none this day"));
+      else if (off) n.appendChild(el("div", "op", "Off"));
+      else if (past) n.appendChild(el("div", "op", w.length + (w.length === 1 ? " stop" : " stops")));
+      else if (open >= 30) n.appendChild(el("div", "op open", hrs(open) + " open"));
+      else n.appendChild(el("div", "op", showNow && nm >= bounds[1] ? (left ? left + " still open" : "Done") : w.length ? "Booked" : "—"));
+      n.title = c.name + " — " + wn.text;
+      n.onclick = function () { if (wn.it) openSheet(wn.it, c); else if (un) openUnassigned(); };
+      dropTarget(n, c); g.appendChild(n);
+
+      var t = el("div", "tlt" + (off ? " off" : "")); t.style.width = W + "px";
+      var ad = c.items.filter(function (it) { return it.all_day; });
+      var topPad = ad.length ? 18 : 3, lanesH = rowH - topPad - 3;
+      if (ad.length) {
+        var adBox = el("div", "tlad");
+        ad.forEach(function (it) { var p = el("button", null, it.kind === "event" ? it.title : it.customer + (it.title ? " · " + it.title : "")); p.type = "button"; p.onclick = openBlock(it, c); adBox.appendChild(p); });
+        t.appendChild(adBox);
+      }
+      gaps.forEach(function (gp) {
+        var gd = el("div", "tlgap"), gw = x(gp[1]) - x(gp[0]) - 2;
+        gd.style.left = (x(gp[0]) + 1) + "px"; gd.style.width = gw + "px"; gd.style.top = topPad + "px";
+        if (gw >= 32) gd.textContent = "+" + hrs(gp[1] - gp[0]);
+        t.appendChild(gd);
+      });
+      lanes(c.items).forEach(function (ln) {
+        var it = ln.it, st = stateOf(it), name = it.kind === "event" ? it.title : it.customer;
+        var b = el("button", "tlb " + st + (it.kind === "estimate" ? " est" : "") + (it.kind === "job" ? " job" : "") + (un ? " un" : "")); b.type = "button";
+        if (it.kind === "job" && it.job_id && canDrag()) dragSource(b, it, c);
+        b.style.setProperty("--c", c.color); if (!un) b.style.setProperty("--tint", tint(c.color));
+        var lh = lanesH / ln.n, bw = Math.max(12, x(Math.max(it.emin, it.smin + 15)) - x(it.smin) - 2);
+        b.style.left = (x(it.smin) + 1) + "px"; b.style.width = bw + "px"; b.style.top = (topPad + ln.lane * lh) + "px"; b.style.height = (lh - 1) + "px";
+        b.appendChild(el("b", null, name));
+        if (lh >= 30) b.appendChild(el("span", null, range(it) + (it.kind === "estimate" ? " · Est" : "") + (it.kind !== "event" && it.title ? " · " + it.title : "")));
+        var f = flagText(it);
+        b.title = name + " · " + range(it) + (f ? " · " + f : "") + (it.kind !== "event" && it.title ? " · " + it.title : "");
+        b.onclick = openBlock(it, c);
+        t.appendChild(b);
+      });
+      if (nowOn) { var line = el("div", "tlnow"); line.style.left = (nowX - 1) + "px"; t.appendChild(line); }
+      dropTarget(t, c); g.appendChild(t);
+    });
+    g.appendChild(el("div", "tlfoot", past ? "Tap a job for its details." :
+      "Green = nothing on that tech's schedule in that stretch of the workday (" + hm(bounds[0]) + "–" + hm(bounds[1]) + "). For how many more calls fit, tap Room left. ⇔ zooms the hours."));
+
+    var key = S.date + "|" + zoom;
+    if (S.tlScrolled !== key) {
+      S.tlScrolled = key; sc.scrollTop = 0;
+      var firstTimed = timed.length ? Math.min.apply(null, timed.map(function (it) { return it.smin; })) : 480;
+      sc.scrollLeft = zoom > 1 ? Math.max(0, x(showNow ? nm - 60 : firstTimed - 30)) : 0;
+    }
+  }
+
+  // ---------- map view: where the techs are, unassigned jobs by arrival time or distance, nearby stores ----------
+  // A place needs a latitude/longitude. HCP's own (on the job's address) is used when it sends one; otherwise the street
+  // address is looked up once and remembered on this phone. Customer addresses only ever go to the US Census geocoder
+  // (the same one the New Job tool uses for ZIP codes); store addresses may also be looked up on OpenStreetMap.
+  var GEO_K = "grGeo", geo = GR.getJ(GEO_K, {}) || {}, geoQ = [], geoBusy = false, censusBad = 0, geoTimer = null;
+  function geoKey(a) { return String(a || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+  function geoGet(a) { var g = geo[geoKey(a)]; return g && g.p ? g.p : null; }
+  function geoWant(a, pub) {
+    var k = geoKey(a); if (!k || !/\d/.test(k)) return;
+    var g = geo[k]; if (g && (g.p || Date.now() - (g.t || 0) < 7 * 86400000)) return;   // found, or tried within the week
+    if (geoQ.some(function (q) { return q.k === k; })) return;
+    geoQ.push({ k: k, a: a, pub: !!pub }); geoRun();
+  }
+  function censusLookup(a) {
+    return new Promise(function (res) {
+      if (censusBad >= 3) return res({ ok: false, p: null });   // not answering: stop asking until the page is reopened
+      var cb = "grGeoCb" + Date.now().toString(36) + Math.floor(Math.random() * 1e5), s = document.createElement("script"), fin = false;
+      function done(ok, p) {
+        if (fin) return; fin = true; clearTimeout(t);
+        window[cb] = function () {}; setTimeout(function () { try { delete window[cb]; } catch (e) {} }, 60000);   // a late answer lands on a no-op
+        if (s.parentNode) s.parentNode.removeChild(s);
+        censusBad = ok ? 0 : censusBad + 1; res({ ok: ok, p: p });
+      }
+      var t = setTimeout(function () { done(false, null); }, 10000);
+      window[cb] = function (r) { var m = (((r || {}).result || {}).addressMatches || [])[0], c = m && m.coordinates, la = c ? Number(c.y) : NaN, lo = c ? Number(c.x) : NaN; done(true, isFinite(la) && isFinite(lo) ? [la, lo] : null); };
+      s.onerror = function () { done(false, null); };
+      s.onload = function () { setTimeout(function () { done(false, null); }, 0); };   // loaded without calling back: not an answer
+      s.src = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=jsonp&callback=" + cb + "&address=" + encodeURIComponent(a);
+      document.head.appendChild(s);
+    });
+  }
+  function osmLookup(a) {
+    return fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=" + encodeURIComponent(a))
+      .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+      .then(function (j) { var m = j && j[0], la = m ? parseFloat(m.lat) : NaN, lo = m ? parseFloat(m.lon) : NaN; return { ok: true, osm: true, p: isFinite(la) && isFinite(lo) ? [la, lo] : null }; })
+      .catch(function () { return { ok: false, osm: true, p: null }; });
+  }
+  function geoRun() {
+    if (geoBusy || !geoQ.length || navigator.onLine === false) return;
+    geoBusy = true;
+    var q = geoQ.shift();
+    censusLookup(q.a).then(function (r) {
+      if ((r.ok && r.p) || !q.pub) return r;
+      return osmLookup(q.a).then(function (r2) { return r2.ok ? r2 : { ok: r.ok, osm: true, p: null }; });
+    }).then(function (r) {
+      if (r.ok) {
+        geo[q.k] = { p: r.p, t: Date.now() };
+        var ks = Object.keys(geo);
+        if (ks.length > 800) ks.sort(function (a, b) { return (geo[a].t || 0) - (geo[b].t || 0); }).slice(0, 200).forEach(function (k) { delete geo[k]; });
+        try { put(GEO_K, JSON.stringify(geo)); } catch (e) {}
+        if (r.p) { if (geoTimer) clearTimeout(geoTimer); geoTimer = setTimeout(function () { if (prefs.view === "map" && S.data && $("sheet").classList.contains("hidden")) render(); }, 600); }
+      }
+      geoBusy = false; setTimeout(geoRun, r.osm ? 1100 : 200);   // OpenStreetMap asks for no more than one lookup a second
+    });
+  }
+  window.addEventListener("online", geoRun);
+
+  function stateFor(zip) { var z = String(zip || ""); return /^19[7-9]/.test(z) ? "DE" : /^2[01]/.test(z) ? "MD" : /^0[78]/.test(z) ? "NJ" : "PA"; }
+  function addrOf(it) { return it.address && /\d/.test(it.address) ? it.address + ", " + stateFor(it.zip) + (it.zip ? " " + it.zip : "") : ""; }
+  function ptOf(it) { var a = parseFloat(it.lat), b = parseFloat(it.lng); if (isFinite(a) && isFinite(b) && (a || b)) return [a, b]; var ad = addrOf(it); return ad ? geoGet(ad) : null; }
+  function cfgPt(o) { if (!o) return null; var a = parseFloat(o.lat), b = parseFloat(o.lng); if (isFinite(a) && isFinite(b)) return [a, b]; var ad = o.geo || o.address; if (!ad) return null; var p = geoGet(ad); if (!p) geoWant(ad, true); return p; }
+  function shopPt() { return cfgPt(window.GR_SHOP); }
+  function miles(a, b) {
+    var r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r;
+    var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * 3958.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function mi(n) { return n == null ? "—" : (n < 10 ? n.toFixed(1) : String(Math.round(n))) + " mi"; }
+  function firstName(c) { return String(c.short || c.name || "").split(" ")[0]; }
+  // Where a tech is: the job they're on, else the one they're driving to, else the last one they finished, else their first stop.
+  function techSpot(c) {
+    var w = work(c.items).map(function (it) { return { it: it, pt: ptOf(it), s: stateOf(it) }; }).filter(function (o) { return o.pt; });
+    if (!w.length) return null;
+    var pick = null, how = "";
+    if (S.data.date === S.data.today) {
+      pick = w.filter(function (o) { return o.s === "work"; })[0]; how = "at";
+      if (!pick) { pick = w.filter(function (o) { return o.s === "omw"; })[0]; how = "driving to"; }
+      if (!pick) {
+        var end = function (o) { return o.it.done_m != null ? o.it.done_m : o.it.emin; };
+        pick = w.filter(function (o) { return o.s === "done"; }).sort(function (a, b) { return end(b) - end(a); })[0]; how = "last at";
+      }
+    }
+    if (!pick) { pick = w.slice().sort(function (a, b) { return a.it.smin - b.it.smin; })[0]; how = "first stop"; }
+    return { c: c, pt: pick.pt, it: pick.it, text: how + " " + pick.it.customer };
+  }
+  function mapOrigin(spots) {
+    var f = prefs.mapFrom || (S.me && S.canDispatch === false ? S.me : "near"), sp = null;
+    if (f === "gps" && S.gps) return { kind: "gps", pt: S.gps, name: "your location" };
+    if (f === "shop" && (sp = shopPt())) return { kind: "shop", pt: sp, name: "the shop" };
+    if (f !== "near" && f !== "gps" && f !== "shop") { var s = spots.filter(function (o) { return o.c.id === f; })[0]; if (s) return { kind: "tech", id: f, pt: s.pt, name: firstName(s.c) }; }
+    if (!spots.length && (sp = shopPt())) return { kind: "shop", pt: sp, name: "the shop" };   // nobody located yet: measure from the shop
+    return { kind: "near", pt: null, name: "the closest tech" };
+  }
+  function distFrom(org, spots, pt) {
+    if (!pt) return { d: null, who: "" };
+    if (org.pt) return { d: miles(org.pt, pt), who: "" };
+    var best = null; spots.forEach(function (s) { var d = miles(s.pt, pt); if (!best || d < best.d) best = { d: d, who: firstName(s.c) }; });
+    return best || { d: null, who: "" };
+  }
+  function mapModel() {
+    var cols = columns(), techs = cols.filter(function (c) { return c.id !== UN && isOn(c); });
+    var open = work(cols[0].items).filter(function (it) { return stateOf(it) !== "done"; });
+    open.concat.apply(open, techs.map(function (c) { return work(c.items); })).forEach(function (it) { if (!ptOf(it)) geoWant(addrOf(it)); });
+    var spots = techs.map(techSpot).filter(Boolean), org = mapOrigin(spots), byTime = (prefs.mapSort || "time") === "time";
+    var far = function (o) { return o.d == null ? 1e9 : o.d; }, when = function (o) { return o.it.all_day ? 1e4 : o.it.smin; };
+    var jobs = open.map(function (it) { var pt = ptOf(it), df = distFrom(org, spots, pt); return { it: it, pt: pt, d: df.d, who: df.who }; });
+    jobs.sort(function (a, b) { return byTime ? (when(a) - when(b) || far(a) - far(b)) : (far(a) - far(b) || when(a) - when(b)); });
+    var st = !prefs.mapStores ? [] : (window.GR_STORES || []).map(function (s) { var pt = cfgPt(s), df = distFrom(org, spots, pt); return { s: s, pt: pt, d: df.d, who: df.who, from: org.pt ? org.name : "" }; });
+    st.sort(function (a, b) { return far(a) - far(b); });
+    return { cols: cols, techs: techs, spots: spots, org: org, jobs: jobs, stores: st, byTime: byTime };
+  }
+  function askGps() {
+    S.gpsAsked = true;
+    var fail = function () { if (prefs.mapFrom === "gps") { prefs.mapFrom = "near"; savePrefs(); } say("Couldn't get this phone's location — check that location is allowed for this page.", "warn"); if (prefs.view === "map") render(); };
+    if (!navigator.geolocation) return fail();
+    navigator.geolocation.getCurrentPosition(function (p) { S.gps = [p.coords.latitude, p.coords.longitude]; MAP.fitFor = ""; if (prefs.view === "map") render(); }, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 120000 });
+  }
+  function telDigits(p) { return String(p || "").replace(/[^\d+]/g, ""); }
+  function telPretty(p) { var d = telDigits(p); return /^\d{10}$/.test(d) ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : String(p || ""); }
+  // A store: call it, get directions, or open that location's own page.
+  function openStore(o) {
+    closeMenu();
+    var s = o.s, sh = $("sheet"); sh.innerHTML = ""; sh.appendChild(el("div", "grab")); S.sheetRoom = false; S.sheetLoose = false; S.sheetIsUn = false; S.sheetOut = false;
+    sh.appendChild(el("h3", null, s.name));
+    sh.appendChild(el("div", "kind", (s.brand || "Store") + (o.d != null ? " · " + mi(o.d) + " from " + (o.who || o.from || "there") : "")));
+    var dir = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(s.address);
+    var web = s.url || "https://www.google.com/search?q=" + encodeURIComponent(s.name + " " + s.address);
+    kv(sh, "Address", link(dir, s.address, true));
+    if (s.phone) kv(sh, "Phone", link("tel:" + telDigits(s.phone), telPretty(s.phone)));
+    if (s.pro) kv(sh, "Pro desk", link("tel:" + telDigits(s.pro), telPretty(s.pro)));
+    var acts = el("div", "acts"), a;
+    if (s.phone) { a = link("tel:" + telDigits(s.phone), "📞 Call store"); a.className = "btn pri"; acts.appendChild(a); }
+    a = link(dir, "🧭 Directions", true); a.className = "btn" + (s.phone ? "" : " pri"); acts.appendChild(a);
+    a = link(web, s.url ? "🌐 Store website" : "🌐 Find website", true); a.className = "btn"; acts.appendChild(a);
+    if (s.pro) { a = link("tel:" + telDigits(s.pro), "📞 Call Pro Desk"); a.className = "btn"; acts.appendChild(a); }
+    var cl = el("button", "btn" + (acts.children.length % 2 ? "" : " full"), "Close"); cl.onclick = closeSheet; acts.appendChild(cl);
+    sh.appendChild(acts); show($("shade"), true); show(sh, true); popPush(); sh.scrollTop = 0;
+  }
+  function renderMapSide(m) {
+    var box = $("mapSide"), ae = document.activeElement;
+    if (ae && ae.id === "mFrom" && box.contains(ae)) return;                 // don't rebuild the list under an open picker
+    var keep = box.scrollTop; box.innerHTML = "";
+    var bar = el("div", "mbar"), lab = el("label", null, "From"), sel = el("select"); sel.id = "mFrom"; sel.setAttribute("aria-label", "Measure distance from");
+    function opt(v, t) { var o = el("option", null, t); o.value = v; sel.appendChild(o); }
+    opt("near", "Closest tech");
+    m.spots.forEach(function (s) { opt(s.c.id, s.c.short + " — " + s.text); });
+    opt("gps", "My location (this phone)");
+    if (window.GR_SHOP) opt("shop", "The shop");
+    var want = prefs.mapFrom || ""; sel.value = want;
+    if (!want || sel.value !== want || (want === "shop" && m.org.kind !== "shop")) sel.value = m.org.kind === "tech" ? m.org.id : m.org.kind;
+    sel.onchange = function () { prefs.mapFrom = sel.value; savePrefs(); sel.blur(); if (sel.value === "gps" && !S.gps) askGps(); render(); };
+    lab.appendChild(sel); bar.appendChild(lab);
+    var sb = el("button", "chip " + (prefs.mapStores ? "on" : "off"), "Stores"); sb.type = "button"; sb.id = "mStores"; sb.setAttribute("aria-pressed", prefs.mapStores ? "true" : "false");
+    sb.title = "Show nearby home stores"; sb.onclick = function () { prefs.mapStores = !prefs.mapStores; savePrefs(); render(); };
+    bar.appendChild(sb);
+    var fb = el("button", "small", "Fit"); fb.type = "button"; fb.title = "Zoom the map to everything"; fb.onclick = function () { MAP.fitFor = ""; render(); }; bar.appendChild(fb);
+    box.appendChild(bar);
+    if (prefs.mapFrom === "gps" && !S.gps) box.appendChild(el("div", "mnote", "Getting this phone's location…"));
+
+    var hd = el("div", "mhead"); hd.appendChild(el("b", null, "Unassigned " + (S.date === S.today ? "today" : dayLabel(S.date)) + " · " + m.jobs.length));
+    var seg = el("div", "seg"), bT = el("button", m.byTime ? "on" : null, "Arrival time"), bD = el("button", m.byTime ? null : "on", "Closest");
+    bT.type = bD.type = "button"; bT.id = "mByTime"; bD.id = "mByDist";
+    bT.onclick = function () { prefs.mapSort = "time"; savePrefs(); render(); }; bD.onclick = function () { prefs.mapSort = "dist"; savePrefs(); render(); };
+    seg.appendChild(bT); seg.appendChild(bD); hd.appendChild(seg); box.appendChild(hd);
+    if (!m.jobs.length) box.appendChild(el("div", "mnote", "No unassigned jobs on this day." + (unOpen() ? " " + unOpen() + " open on other days — tap Unassigned at the top." : "")));
+    else box.appendChild(el("div", "mnote", (m.byTime ? "In order of arrival window; ties go to the nearer job." : "Nearest first, whatever the arrival window.") + " Miles are from " + m.org.name + "."));
+    m.jobs.forEach(function (j, i) {
+      var it = j.it, r = el("button", "row"); r.type = "button";
+      r.appendChild(el("div", "mnum" + (j.pt ? "" : " none"), String(i + 1)));
+      var tm = el("div", "tm", it.all_day ? "Anytime" : hm(it.smin)); if (!it.all_day) tm.appendChild(el("small", null, "to " + hm(it.emin))); r.appendChild(tm);
+      var bd = el("div", "bd"), nm = el("b", null, it.customer); if (it.kind === "estimate") nm.appendChild(el("span", "tag est", "EST")); bd.appendChild(nm);
+      bd.appendChild(el("span", null, it.title || "—")); if (it.address) bd.appendChild(el("span", null, it.address)); r.appendChild(bd);
+      var am = el("div", "am", j.pt ? mi(j.d) : "no pin"); if (j.who) am.appendChild(el("small", null, j.who)); r.appendChild(am);
+      r.onclick = function () { openSheet(it, m.cols[0]); };
+      box.appendChild(r);
+    });
+    var lost = m.jobs.filter(function (j) { return !j.pt; }).length;
+    if (lost) box.appendChild(el("div", "mnote", lost + (lost === 1 ? " job has" : " jobs have") + " no map pin — HCP sent no location and the address lookup hasn't found " + (lost === 1 ? "it" : "them") + " (yet)."));
+
+    if (prefs.mapStores) {
+      var sh = el("div", "mhead"); sh.appendChild(el("b", null, "Stores — nearest first")); box.appendChild(sh);
+      if (!m.stores.length) box.appendChild(el("div", "mnote", "No stores are listed yet (GR_STORES in config.js)."));
+      m.stores.forEach(function (o) {
+        var s = o.s, r = el("button", "row"); r.type = "button";
+        r.appendChild(el("div", "mnum st", s.tag || "•"));
+        var bd = el("div", "bd"); bd.appendChild(el("b", null, s.name)); bd.appendChild(el("span", null, s.address)); r.appendChild(bd);
+        var am = el("div", "am", o.pt ? mi(o.d) : "no pin"); if (o.who) am.appendChild(el("small", null, o.who)); r.appendChild(am);
+        r.onclick = function () { openStore(o); };
+        box.appendChild(r);
+      });
+    }
+    box.appendChild(el("div", "capnote", "Straight-line miles, not drive time. A tech's pin is the job they're on or driving to, else the last one they finished, else their first stop — tap a tech's pin to measure from them. Small dots are their open stops."));
+    box.scrollTop = keep;
+  }
+  var MAP = { lib: 0, failAt: 0, map: null, layer: null, fitFor: "" };   // lib: 0 not asked for, 1 loading, 2 ready, -1 couldn't load
+  function mapLib(cb) {
+    if (MAP.lib === 1) return;
+    MAP.lib = 1;
+    if (!document.getElementById("lfCss")) { var l = document.createElement("link"); l.id = "lfCss"; l.rel = "stylesheet"; l.href = "vendor/leaflet/leaflet.css"; document.head.appendChild(l); }
+    var s = document.createElement("script"); s.src = "vendor/leaflet/leaflet.js";
+    s.onload = function () { MAP.lib = window.L ? 2 : -1; MAP.failAt = Date.now(); cb(); };
+    s.onerror = function () { MAP.lib = -1; MAP.failAt = Date.now(); if (s.parentNode) s.parentNode.removeChild(s); cb(); };
+    document.head.appendChild(s);
+  }
+  function renderMap() {
+    if (!S.data) { $("mapSide").innerHTML = ""; return; }
+    var m = mapModel();
+    renderMapSide(m);
+    if (prefs.mapFrom === "gps" && !S.gps && !S.gpsAsked) askGps();
+    if (MAP.lib === -1 && Date.now() - MAP.failAt > 20000) MAP.lib = 0;      // try the map again
+    if (MAP.lib === -1) { if (!MAP.map) { $("map").innerHTML = ""; $("map").appendChild(el("div", "empty", "The map itself couldn't load — the list below still works. Tap Refresh when you have signal.")); } return; }
+    if (MAP.lib !== 2) { mapLib(function () { if (prefs.view === "map" && S.data) renderMap(); }); return; }
+    drawMap(m);
+  }
+  function drawMap(m) {
+    var L = window.L;
+    if (!MAP.map) {
+      $("map").innerHTML = "";
+      MAP.map = L.map("map", { zoomControl: true }).setView([39.97, -75.6], 10);
+      MAP.map.attributionControl.setPrefix(false);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(MAP.map);
+      MAP.layer = L.layerGroup().addTo(MAP.map);
+    }
+    MAP.map.invalidateSize();
+    MAP.layer.clearLayers();
+    var pts = [];
+    function pin(pt, text, color, cls, size, tip, tap, z) {
+      var node = el("span", null, text); if (color) node.style.setProperty("--c", color);
+      var mk = L.marker(pt, { icon: L.divIcon({ className: "mp " + cls, html: node, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), title: tip || "", keyboard: false, zIndexOffset: z || 0 });
+      if (tap) mk.on("click", tap);
+      mk.addTo(MAP.layer);
+    }
+    m.techs.forEach(function (c) {
+      work(c.items).forEach(function (it) {
+        var pt = ptOf(it); if (!pt || stateOf(it) === "done") return;
+        pts.push(pt); pin(pt, "", c.color, "dot", 12, c.short + " · " + it.customer + " · " + range(it), function () { openSheet(it, c); }, 0);
+      });
+    });
+    var near = [];
+    m.stores.forEach(function (o) { if (!o.pt) return; if (near.length < 3) near.push(o.pt); pin(o.pt, o.s.tag || "•", "", "store", 26, o.s.name, function () { openStore(o); }, 200); });
+    var sp = window.GR_SHOP ? shopPt() : null;
+    if (sp) pin(sp, "GR", "", "shop" + (m.org.kind === "shop" ? " org" : ""), 26, window.GR_SHOP.name || "The shop", function () { prefs.mapFrom = "shop"; savePrefs(); render(); }, 300);
+    m.jobs.forEach(function (j, i) {
+      if (!j.pt) return;
+      pts.push(j.pt); pin(j.pt, String(i + 1), "", "un", 26, "Unassigned · " + j.it.customer + " · " + range(j.it), function () { openSheet(j.it, m.cols[0]); }, 600);
+    });
+    m.spots.forEach(function (s) {
+      pts.push(s.pt); pin(s.pt, s.c.initials, s.c.color, "tech" + (m.org.kind === "tech" && m.org.id === s.c.id ? " org" : ""), 30, s.c.name + " — " + s.text, function () { prefs.mapFrom = s.c.id; savePrefs(); render(); }, 800);
+    });
+    if (S.gps) { pin(S.gps, "", "", "gps" + (m.org.kind === "gps" ? " org" : ""), 16, "You", null, 900); if (m.org.kind === "gps") pts.push(S.gps); }
+    // Frame everyone once per day shown (and again when the first pins arrive or Stores is switched); after that the map stays where it was put.
+    var key = S.date + "|" + (mineOn() ? 1 : 0) + "|" + (pts.length ? 1 : 0) + "|" + (prefs.mapStores ? near.length : 0);
+    if (MAP.fitFor !== key) {
+      MAP.fitFor = key;
+      var all = pts.concat(prefs.mapStores ? near : []);
+      if (!all.length && sp) all = [sp];
+      if (all.length === 1) MAP.map.setView(all[0], 13);
+      else if (all.length) MAP.map.fitBounds(L.latLngBounds(all), { padding: [30, 30], maxZoom: 14 });
+    }
+  }
+
   function render() {
     renderTop();
-    $("vGrid").classList.toggle("on", prefs.view === "grid"); $("vList").classList.toggle("on", prefs.view === "list");
-    show($("scroller"), prefs.view === "grid"); show($("list"), prefs.view === "list");
-    $("fit").textContent = "⇔ " + prefs.fit; show($("fit"), prefs.view === "grid");
+    var v = prefs.view;
+    $("vGrid").classList.toggle("on", v === "grid"); $("vTime").classList.toggle("on", v === "time"); $("vList").classList.toggle("on", v === "list"); $("vMap").classList.toggle("on", v === "map");
+    show($("scroller"), v === "grid" || v === "time"); show($("grid"), v === "grid"); show($("tl"), v === "time"); show($("list"), v === "list"); show($("mapv"), v === "map");
+    $("fit").textContent = v === "time" ? "⇔ " + (prefs.tlz || 1) + "×" : "⇔ " + prefs.fit;
+    $("fit").title = v === "time" ? "Zoom the timeline" : "Columns per screen"; show($("fit"), v === "grid" || v === "time");
     sizeBoard();
-    if (prefs.view === "grid") renderGrid(); else renderList();
+    if (v === "grid") renderGrid(); else if (v === "time") renderTimeline(); else if (v === "map") renderMap(); else renderList();
   }
 
   // Board fills the screen under the top bar; column width = screen ÷ the "fit" setting.
   function sizeBoard() {
     var sc = $("scroller"); if (!sc) return;
+    var mv = $("mapv");
+    if (mv && !mv.classList.contains("hidden")) mv.style.height = Math.max(440, window.innerHeight - (mv.getBoundingClientRect().top + window.scrollY)) + "px";
     var topH = sc.getBoundingClientRect().top + window.scrollY;
     sc.style.height = Math.max(260, window.innerHeight - topH) + "px";
     var w = (sc.clientWidth || window.innerWidth) - 46;
     var colw = Math.max(112, Math.min(280, Math.floor(w / prefs.fit)));
     document.documentElement.style.setProperty("--colw", colw + "px");
   }
-  window.addEventListener("resize", function () { sizeBoard(); });
+  var resizeT = null;
+  window.addEventListener("resize", function () {
+    sizeBoard();
+    if (resizeT) clearTimeout(resizeT);   // the timeline and map are laid out to the screen: redraw once it settles (a phone turned sideways)
+    resizeT = setTimeout(function () { if (S.data && (prefs.view === "time" || prefs.view === "map") && $("sheet").classList.contains("hidden")) render(); }, 200);
+  });
 
 
   // ---------- field tools: buttons, notes, photos (saved on the phone, sent when signal returns) ----------
@@ -1454,9 +1908,15 @@
   $("refresh").onclick = function () { load(true); };
   $("vMine").onclick = function () { prefs.mine = true; savePrefs(); closeMenu(); render(); };
   $("vAll").onclick = function () { prefs.mine = false; prefs.hidden = {}; savePrefs(); render(); };
-  $("vGrid").onclick = function () { prefs.view = "grid"; savePrefs(); render(); };
+  $("vGrid").onclick = function () { prefs.view = "grid"; S.scrolledFor = ""; savePrefs(); render(); };
   $("vList").onclick = function () { prefs.view = "list"; savePrefs(); render(); };
-  $("fit").onclick = function () { prefs.fit = prefs.fit >= 4 ? 2 : prefs.fit + 1; savePrefs(); sizeBoard(); render(); };
+  $("vTime").onclick = function () { prefs.view = "time"; S.tlScrolled = ""; savePrefs(); render(); };
+  $("vMap").onclick = function () { prefs.view = "map"; savePrefs(); render(); };
+  $("fit").onclick = function () {
+    if (prefs.view === "time") { prefs.tlz = (prefs.tlz || 1) >= 3 ? 1 : (prefs.tlz || 1) + 1; S.tlScrolled = ""; }
+    else prefs.fit = prefs.fit >= 4 ? 2 : prefs.fit + 1;
+    savePrefs(); sizeBoard(); render();
+  };
 
   // Today: refresh every 2 minutes while the page is on screen; move the red "now" line every minute.
   function tick() {
