@@ -46,7 +46,7 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   const srv = spawn("node", [path.join(__dirname, "serve.js"), ROOT, String(PORT)], { stdio: "ignore" });
   await new Promise(r => setTimeout(r, 600));
   const browser = await chromium.launch();
-  const geoAsked = [];
+  const geoAsked = [], applied = [];
   async function open(viewport) {
     const ctx = await browser.newContext({ viewport, serviceWorkers: "block", timezoneId: "America/New_York", deviceScaleFactor: 2 });
     const page = await ctx.newPage();
@@ -55,6 +55,11 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
     await mock.install(page, path.join(ROOT, "config.js"), { online: true }, []);
     await page.route("https://script.google.com/**", async route => {       // registered later, so asked first
       let p = {}; try { p = JSON.parse(route.request().postData() || "{}"); } catch (e) {}
+      if (p.action === "unassigned") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, today: T, warnings: [], loaded_at: "10:30 AM", items: [
+        { group: "past", kind: "job", job_id: "job_49001", number: "49001", customer: "OldOpen", title: "Drain cleaning", address: "3 Past Rd, Exton", when: "Mon, Nov 30 · 1:00 PM–3:00 PM", date: "2026-11-30", employee_ids: [], amount: 0, status: "scheduled", url: "" },
+        { group: "upcoming", kind: "job", job_id: ITEMS[10].job_id, number: ITEMS[10].number, customer: "AdamsRay", title: "Leaking faucet", address: "14 Pine St, Phoenixville", when: "Today · 10:00 AM–12:00 PM", date: T, employee_ids: [], amount: 350, status: "scheduled", url: "" },
+        { group: "unscheduled", kind: "job", job_id: "job_49002", number: "49002", customer: "NoDateYet", title: "Water heater quote", address: "8 Later Ln, Malvern", when: "Not scheduled", date: "", created: "Nov 28", employee_ids: [], amount: 0, status: "needs scheduling", url: "" }] }) });
+      if (p.action === "apply") { applied.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }); }
       if (p.action === "day") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({}, DAY, { date: p.date || T })) });
       return route.fallback();
     });
@@ -82,6 +87,33 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   const texts = sel => page.locator(sel).allTextContents();
   ok("grid still the default view", await page.locator("#grid").isVisible() && !(await page.locator("#tl").isVisible()) && (await count("#grid .blk.job")) >= 10);
   ok("view buttons fit on one row with My jobs, totals on their own line", await page.evaluate(() => { const s = document.querySelector("#viewSeg").getBoundingClientRect(), m = document.querySelector("#mineSeg").getBoundingClientRect(), t = document.querySelector("#sum"); return Math.abs(s.top - m.top) < 4 && s.right <= window.innerWidth && t.scrollWidth <= t.clientWidth; }));
+
+  // ---------- Unassigned: this day only, and the best next job for a tech who calls in ----------
+  const unRows = async () => (await texts("#sheet > .row .bd b")).map(t => t.replace(/Best next|EST/g, "")).join(",");
+  ok("unassigned: the badge counts this day's jobs", (await page.locator("#unCount").textContent()) === "3", await page.locator("#unCount").textContent());
+  await page.click("#unBtn"); await page.waitForTimeout(250);
+  ok("unassigned: only this day's jobs, in arrival order", /Unassigned today/.test(await page.locator("#sheet h3").textContent()) && (await unRows()) === "AdamsRay,CruzEva,FordIke", await unRows());
+  ok("unassigned: other days are folded away", /Show \d+ unassigned on other days/.test(await page.locator("#unMore").textContent().catch(() => "")) && (await count("#sheet .ugrp")) === 0);
+  await page.selectOption("#unWho", "e2"); await page.waitForTimeout(250);
+  ok("next job: ranked for the tech picked (soonest he could be working)", (await unRows()) === "AdamsRay,CruzEva,FordIke" && (await count("#sheet .tag.work")) === 1 && /Sam is at DoeJohn\. Nothing else on his schedule/.test(await page.locator("#sheet .sub2").first().textContent()), (await unRows()) + " | " + (await texts("#sheet .nx")).join(" | "));
+  const nxSam = await texts("#sheet .nx"), drv = await texts("#sheet > .row .am");
+  ok("next job: says when he could start, or how long he'd wait", /^Can start ≈ 11:\d\da$/.test(nxSam[0]) && /window opens 12p \(.* wait\)$/.test(nxSam[1]) && /window opens 1p/.test(nxSam[2]), nxSam.join(" | "));
+  ok("next job: drive time and miles on each", drv.every(t => /^≈ \d+ min\d+(\.\d)? mi$/.test(t)), drv.join(" | "));
+  await page.selectOption("#unWho", "e3"); await page.waitForTimeout(250);   // Ed: driving to a 10–12, then his own 1p stop
+  const nxEd = await texts("#sheet .nx");
+  await shot(page, "next-job-phone.png");
+  ok("next job: jobs that run into his own next stop go last and say so", /Next on his own schedule: ParkTom at 1p/.test(await page.locator("#sheet .sub2").first().textContent()) && nxEd.filter(t => /runs into his 1p stop/.test(t)).length >= 1 && !/runs into/.test(nxEd[0]) === (nxEd.some(t => !/runs into/.test(t))), nxEd.join(" | "));
+  await page.selectOption("#unWho", "e9"); await page.waitForTimeout(1500);   // Donat: nothing scheduled → measured from the shop
+  ok("next job: a tech with no jobs is measured from the shop", /measured from the shop/.test(await page.locator("#sheet .sub2").first().textContent()) && (await texts("#sheet > .row .am")).every(t => /mi$/.test(t)), await page.locator("#sheet .sub2").first().textContent());
+  await page.selectOption("#unWho", "e2"); await page.waitForTimeout(250);
+  await page.locator("#sheet > .row").first().click(); await page.waitForTimeout(250);
+  ok("next job: the job's sheet offers Assign to that tech", (await page.locator("#assignPick").textContent().catch(() => "")) === "Assign to Sam Lee");
+  await page.click("#assignPick"); await page.waitForTimeout(500);
+  ok("next job: Assign sends the job to that tech", applied.length === 1 && JSON.stringify(applied[0].change.employee_ids) === '["e2"]' && /^job_/.test(applied[0].job_id), JSON.stringify(applied));
+  await page.click("#unBtn"); await page.waitForTimeout(250);
+  await page.click("#unMore"); await page.waitForTimeout(250);
+  ok("unassigned: other days open on request", (await count("#sheet .ugrp")) >= 1 && /Hide/.test(await page.locator("#unMore").textContent()));
+  await shut();
 
   await page.click("#vTime"); await page.waitForTimeout(300);
   const rows = await count("#tl .tln");
