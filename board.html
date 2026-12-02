@@ -240,6 +240,11 @@
   .lines .ln .ed { flex: none; color: var(--muted); font-size: 14px; }
   .lines .ln.gone .nm, .lines .ln.gone .pr, .lines .ln.gone .q { text-decoration: line-through; }
   .btn.danger { background: var(--err-bg); color: var(--err-ink); border-color: transparent; }
+  /* the buttons that put something on the job in HCP: gold, so they stand apart from the navy mic buttons and the grey ones */
+  .btn.send { background: var(--accent); color: #14181f; border-color: #d99a12; font-weight: 800; box-shadow: 0 1px 0 rgba(0, 0, 0, .12); }
+  .btn.send::before { content: "↑ "; font-weight: 900; }
+  .btn.send:active { filter: brightness(.93); }
+  .btn.send:disabled { opacity: .5; }
   /* talk instead of type: private notes and line items (mic from gr-common.js; the screen stays on while it listens) */
   .vbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; border-radius: 12px; padding: 12px; margin-top: 8px;
           background: var(--brand); color: #fff; font: inherit; font-weight: 750; font-size: 15px; cursor: pointer; }
@@ -1739,7 +1744,7 @@
       box.appendChild(vb);
     }
     var fr = el("div", "frow");
-    var nb = el("button", "btn", "Save private note"); nb.type = "button";
+    var nb = el("button", "btn send", "Save private note"); nb.type = "button"; nb.id = "noteSave";
     nb.onclick = function () {
       if (nb.disabled) return;
       nb.disabled = true;
@@ -1895,7 +1900,7 @@
       list.push(Object.assign({ id: rid(), at: new Date().toISOString(), job_id: it.job_id || "", number: it.number, customer: it.customer || "", line_id: l.id, name: l.name, oldQty: l.qty, oldPrice: l.price, tries: 0 }, item));
       setList(OB_EDIT, list); host.innerHTML = ""; renderLines(); flushSoon();
     }
-    var fr = el("div", "frow"), save = el("button", "btn pri", "Save changes"), cancel = el("button", "btn", "Cancel"); save.type = cancel.type = "button"; save.id = "lineSave";
+    var fr = el("div", "frow"), save = el("button", "btn send", "Save changes"), cancel = el("button", "btn", "Cancel"); save.type = cancel.type = "button"; save.id = "lineSave";
     save.onclick = function () {
       var qty = Math.round((parseFloat(qIn.value) || 0) * 100) / 100, price = Math.round((parseFloat(pIn.value) || 0) * 100);
       if (!(qty > 0)) { qIn.focus(); return; }
@@ -1945,7 +1950,7 @@
       var km = el("label"), kMat = el("input"); kMat.type = "radio"; kMat.name = "lkind"; kMat.value = "materials"; km.appendChild(kMat); km.appendChild(document.createTextNode("Materials"));
       chk.appendChild(kl); chk.appendChild(km); panel.appendChild(chk);
       var fr = el("div", "frow");
-      var add = el("button", "btn pri", "Add to job"); add.type = "button";
+      var add = el("button", "btn send", "Add to job"); add.type = "button";
       add.onclick = function () {
         var name = x ? x.name : (nameIn.value || "").trim(); if (!name) { nameIn.focus(); return; }
         var qty = Math.round((parseFloat(qIn.value) || 0) * 100) / 100; if (!(qty > 0)) { qIn.focus(); return; }
@@ -2022,7 +2027,7 @@
       if (has && !picked) setMode("append");
       hint.textContent = "What you did, for the invoice — the customer sees this. The wording is cleaned up by AI before it goes on." + (has ? " This job already has Technician's Notes: Add keeps them, New / Replace overwrites them." : "");
     };
-    var fr = el("div", "frow"), sb = el("button", "btn pri", "Send to the job"); sb.type = "button"; sb.id = "tnSend"; fr.appendChild(sb); box.appendChild(fr);
+    var fr = el("div", "frow"), sb = el("button", "btn send", "Send to the job"); sb.type = "button"; sb.id = "tnSend"; fr.appendChild(sb); box.appendChild(fr);
     var msg = el("div", "fmsg hidden"); msg.id = "tnMsg"; box.appendChild(msg);
     function tell(text, kind) { msg.textContent = text || ""; msg.className = "fmsg " + (text ? kind || "wait" : "hidden"); }
     ta.oninput = function () { tell(""); };
@@ -2082,7 +2087,7 @@
         out.appendChild(d);
         return { x: x, ck: ck, qIn: qIn, pIn: pIn, nameIn: nameIn };
       });
-      var fr2 = el("div", "frow"), add = el("button", "btn pri", ""); add.type = "button"; add.id = "lineAddAll"; fr2.appendChild(add); out.appendChild(fr2);
+      var fr2 = el("div", "frow"), add = el("button", "btn send", ""); add.type = "button"; add.id = "lineAddAll"; fr2.appendChild(add); out.appendChild(fr2);
       function picked() { return rows.filter(function (r) { return r.ck.checked; }); }
       function count() { var n = picked().length; add.textContent = n ? "Add " + n + (n === 1 ? " line" : " lines") + " to the job" : "Nothing ticked"; add.disabled = !n; }
       count();
@@ -2142,7 +2147,7 @@
       oa.appendChild(sn); oa.appendChild(dl); d.appendChild(oa); sh.appendChild(d);
     });
     var acts = el("div", "acts");
-    var all = el("button", "btn pri", "Send all now"); all.onclick = function () { allItems().forEach(function (it) { if (it.x.err) patchItem(it.kind, it.x.id, { err: "" }); }); flush(); };
+    var all = el("button", "btn send", "Send all now"); all.onclick = function () { allItems().forEach(function (it) { if (it.x.err) patchItem(it.kind, it.x.id, { err: "" }); }); flush(); };
     var cl = el("button", "btn", "Close"); cl.onclick = closeSheet; acts.appendChild(all); acts.appendChild(cl);
     sh.appendChild(acts); show($("shade"), true); show(sh, true); popPush();
   }

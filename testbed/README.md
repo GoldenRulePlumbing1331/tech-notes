@@ -7,6 +7,6 @@ Runs the tech-notes pages under Playwright against a mock of the seven Apps Scri
     node line-edit-server.js .. # Job Clock script: change / delete a line already on a job, HCP faked: 12 checks
     node voice-server.js .. # Job Clock script: AI tidy-up of talked notes and spoken line-item matching, AI reply canned: 12 checks
     node shots.js .. out    # one full-page screenshot per page (for before/after comparison)
-    node views.js .. out    # Board's job sheet (Technician's notes, talked private notes, spoken line items, changing and deleting lines, screen kept awake), Unassigned list, Timeline and Map views: 82 checks; screenshots in out/
+    node views.js .. out    # Board's job sheet (Technician's notes, talked private notes, spoken line items, changing and deleting lines, screen kept awake), Unassigned list, Timeline and Map views: 83 checks; screenshots in out/
 
 Needs Node with `playwright` and its Chromium. `..` is the repo folder.

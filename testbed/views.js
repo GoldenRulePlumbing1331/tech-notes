@@ -126,6 +126,7 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   await page.locator("#tnText").fill("Also cleared the trap."); await page.click("#tnSend"); await page.waitForTimeout(1600);
   ok("tech notes: Add keeps what's there", techNotes.length === 2 && techNotes[1].mode === "append" && techNotes[1].job === ITEMS[3].number && techNotes[1].summary === "Also cleared the trap.", JSON.stringify(techNotes[1] || {}).slice(0, 200));
   await shot(page, "tech-notes-phone.png");
+  ok("send buttons: the ones that put something on the job share one stand-out colour, apart from the mic buttons", await page.evaluate(() => { const bg = e => getComputedStyle(e).backgroundColor; const send = [document.querySelector("#tnSend"), document.querySelector("#noteSave")]; const mic = document.querySelector("#tnMic"); return send.every(e => e && bg(e) === bg(send[0])) && bg(send[0]) === "rgb(242, 182, 50)" && bg(mic) !== bg(send[0]); }));
   // ---------- lines already on the job: change the quantity or price, or delete ----------
   ok("line edit: lines on the job can be tapped, except Technician's Notes and discounts", (await count("#sheet .lines button.ln.tap")) === 1 && (await count("#sheet .lines div.ln:not(.tot)")) === 2, (await texts("#sheet .lines .ln")).join(" | "));
   await page.locator("#sheet .lines button.ln.tap").click(); await page.waitForTimeout(200);
