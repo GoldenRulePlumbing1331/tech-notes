@@ -1252,27 +1252,74 @@ function formatSentences_(text) {
 /* ───────────── setup & checks (run from the editor) ───────────── */
 
 /**
- * Gives every HCP employee an access code (keeps existing ones) and logs the list.
- * Skip this if you pasted TECH_CODES from the Job Summary project.
- * To revoke someone: Script Properties → edit TECH_CODES and delete their entry.
+ * Issues an access code to every HCP employee who doesn't have one yet; everyone who has one keeps it.
+ * A new code is worked out from the employee's HCP id and a seed. Each tool project (Job Notes, New Job, Dispatch,
+ * Estimate, Order, Job Clock, Job Inputs) builds that seed once from the codes it already holds and keeps it in the
+ * TECH_CODE_SEED script property. The projects hold the same codes, so they build the same seed and give the same
+ * person the same code — nothing has to be copied between projects. Every run logs a "Seed check": it must read the
+ * same in every project. If one differs, that project's TECH_CODES were different when its seed was built: copy
+ * TECH_CODES and TECH_CODE_SEED from a project that agrees with the rest. Logs only the new codes; listTechCodes()
+ * prints everyone's; whoNeedsCodes() shows who is missing one without changing anything. To revoke someone: Script
+ * Properties → TECH_CODES → delete their entry (leave TECH_CODE_SEED alone).
  */
 function generateTechCodes() {
-  const codes = techCodes_();
-  const have = {};
-  Object.keys(codes).forEach(c => { have[codes[c]] = c; });
-  njEmployees_().forEach(e => {
+  const plan = techCodePlan_(), codes = plan.codes, have = plan.have, fresh = [];
+  const seed = techCodeSeed_(codes, true);
+  plan.staff.forEach(e => {
     if (have[e.name]) return;
-    let code;
-    do {
-      code = '';
-      for (let i = 0; i < NJ.CODE_LENGTH; i++) code += Math.floor(Math.random() * 10);
-    } while (codes[code] || code[0] === '0');
-    codes[code] = e.name;
-    have[e.name] = code;
+    let code = '', n = 0;
+    do { code = techCodeFor_(seed, e.id, n++); } while (codes[code]);
+    codes[code] = e.name; have[e.name] = code; fresh.push(e.name);
   });
-  props_().setProperty('TECH_CODES', JSON.stringify(codes));
-  console.log('Access codes:\n' + Object.keys(have).sort().map(n => `${n}: ${have[n]}`).join('\n'));
+  if (fresh.length || plan.dropped) props_().setProperty('TECH_CODES', JSON.stringify(codes));
+  console.log((fresh.length ? 'New access codes:\n' + fresh.sort().map(n => `${n}: ${have[n]}`).join('\n') : 'Nobody new — every HCP employee already has a code here.') + '\nSeed check: ' + techCodeCheck_(seed));
 }
+/** This project's codes, the HCP employees, and who holds which code. Changes nothing by itself. */
+function techCodePlan_() {
+  const codes = techCodes_(), staff = techCodeEmployees_(), have = {};
+  let dropped = 0;
+  // The first Dec 2026 method worked a code out from this project's HCP_API_KEY. The projects don't all hold the same
+  // key, so those codes came out different in each one: take them back here so they are reissued from the seed.
+  staff.forEach(e => { for (let n = 0; n < 3; n++) { const old = techCodeFromKey_(e.id, n); if (codes[old] === e.name) { delete codes[old]; dropped++; } } });
+  Object.keys(codes).forEach(c => { have[codes[c]] = c; });
+  return { codes: codes, staff: staff, have: have, dropped: dropped };
+}
+/** Every HCP employee as { id, name }. */
+function techCodeEmployees_() {
+  const out = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = hcp_('get', `/employees?page=${page}&page_size=100`);
+    (r.employees || []).forEach(e => { const name = [e.first_name, e.last_name].filter(Boolean).join(' ').trim(); if (name && e.id) out.push({ id: String(e.id), name: name }); });
+    if (page >= (r.total_pages || 0)) break;
+  }
+  return out;
+}
+/** The seed new codes are worked out from: built once from the codes this project already holds, then kept in TECH_CODE_SEED. */
+function techCodeSeed_(codes, save) {
+  let seed = props_().getProperty('TECH_CODE_SEED');
+  if (seed) return seed;
+  const lines = Object.keys(codes).map(c => codes[c] + '=' + c).sort();
+  if (!lines.length) throw new Error('This project has no access codes yet. Copy the TECH_CODES and TECH_CODE_SEED script properties from one of the other tool projects, then run this again.');
+  seed = techCodeHex_(Utilities.computeHmacSha256Signature(lines.join('\n'), 'techcode-seed'));
+  if (save) props_().setProperty('TECH_CODE_SEED', seed);
+  return seed;
+}
+function techCodeHex_(bytes) { return bytes.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join(''); }
+/** Six characters that are the same in every project holding the same seed. Says nothing about the codes themselves. */
+function techCodeCheck_(seed) { return techCodeHex_(Utilities.computeHmacSha256Signature('check', seed)).slice(0, 6); }
+function techCodeDigits_(sig) { let v = 0; for (let i = 0; i < 6; i++) v = v * 256 + (sig[i] & 255); return String(10000000 + (v % 90000000)); }
+/** 8 digits, never starting with 0, worked out from the seed and the employee's HCP id. n > 0 only if that code is already someone else's. */
+function techCodeFor_(seed, employeeId, n) { return techCodeDigits_(Utilities.computeHmacSha256Signature('techcode:' + employeeId + (n ? ':' + n : ''), seed)); }
+/** The code the first Dec 2026 method gave (from HCP_API_KEY). Only used to take those codes back. */
+function techCodeFromKey_(employeeId, n) { return techCodeDigits_(Utilities.computeHmacSha256Signature('techcode:' + employeeId + (n ? ':' + n : ''), apiKey_())); }
+/** Names only (no codes): which HCP employees have no access code in this project yet. Changes nothing. */
+function whoNeedsCodes() {
+  const plan = techCodePlan_();
+  const need = plan.staff.filter(e => !plan.have[e.name]).map(e => e.name).sort();
+  console.log((need.length ? 'No access code yet: ' + need.join(', ') : 'Every HCP employee has a code here.') + '\nSeed check: ' + techCodeCheck_(techCodeSeed_(plan.codes, false)));
+}
+/** Prints every name and code in this project. */
+function listTechCodes() { const codes = techCodes_(); console.log('Access codes:\n' + Object.keys(codes).map(c => `${codes[c]}: ${c}`).sort().join('\n')); }
 
 /** Read-only: confirms the HCP key can read employees, search customers and the price book. Changes nothing. */
 function verifyAccess() {
