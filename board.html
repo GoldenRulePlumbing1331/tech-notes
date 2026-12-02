@@ -234,6 +234,17 @@
   .addp .chk { display: flex; gap: 14px; align-items: center; font-size: 14px; margin-top: 8px; }
   .addp .chk label { display: flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600; }
   .addp .frow { margin-top: 10px; }
+  .lines button.ln { width: 100%; background: none; border: 0; border-top: 1px solid var(--grid); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  .lines button.ln:first-child { border-top: 0; }
+  .lines button.ln:active { background: var(--soft); }
+  .lines .ln .ed { flex: none; color: var(--muted); font-size: 14px; }
+  .lines .ln.gone .nm, .lines .ln.gone .pr, .lines .ln.gone .q { text-decoration: line-through; }
+  .btn.danger { background: var(--err-bg); color: var(--err-ink); border-color: transparent; }
+  /* the buttons that put something on the job in HCP: gold, so they stand apart from the navy mic buttons and the grey ones */
+  .btn.send { background: var(--accent); color: #14181f; border-color: #d99a12; font-weight: 800; box-shadow: 0 1px 0 rgba(0, 0, 0, .12); }
+  .btn.send::before { content: "↑ "; font-weight: 900; }
+  .btn.send:active { filter: brightness(.93); }
+  .btn.send:disabled { opacity: .5; }
   /* talk instead of type: private notes and line items (mic from gr-common.js; the screen stays on while it listens) */
   .vbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; border-radius: 12px; padding: 12px; margin-top: 8px;
           background: var(--brand); color: #fff; font: inherit; font-weight: 750; font-size: 15px; cursor: pointer; }
@@ -1575,7 +1586,7 @@
 
 
   // ---------- field tools: buttons, notes, photos (saved on the phone, sent when signal returns) ----------
-  var OB_STAMP = "grClockOutbox", OB_NOTE = "grBoardNotes", OB_LINE = "grBoardLines", OB_TNOTE = "grBoardTechNotes", CAT_K = "grBoardCatalog", TODAY_K = "grClockToday";   // stamps share the Job Clock page's outbox
+  var OB_STAMP = "grClockOutbox", OB_NOTE = "grBoardNotes", OB_LINE = "grBoardLines", OB_TNOTE = "grBoardTechNotes", OB_EDIT = "grBoardLineEdits", CAT_K = "grBoardCatalog", TODAY_K = "grClockToday";   // stamps share the Job Clock page's outbox
   var EVL = { omw: "On my way", start: "Start", finish: "Finish" };
   var MIC_SVG = '<svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>';
   S.ph = [];
@@ -1625,8 +1636,8 @@
   }
   function b64(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(",")[1] || ""); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(blob); }); }
 
-  function outCount() { return readJ(OB_STAMP).length + readJ(OB_NOTE).length + readJ(OB_TNOTE).length + readJ(OB_LINE).length + S.ph.length; }
-  function boxKey(kind) { return kind === "stamp" ? OB_STAMP : kind === "line" ? OB_LINE : kind === "tnote" ? OB_TNOTE : OB_NOTE; }
+  function outCount() { return readJ(OB_STAMP).length + readJ(OB_NOTE).length + readJ(OB_TNOTE).length + readJ(OB_LINE).length + readJ(OB_EDIT).length + S.ph.length; }
+  function boxKey(kind) { return kind === "stamp" ? OB_STAMP : kind === "line" ? OB_LINE : kind === "ledit" ? OB_EDIT : kind === "tnote" ? OB_TNOTE : OB_NOTE; }
   function refreshOut() {
     var n = outCount(), b = $("outBtn");
     b.textContent = "📤 " + n + " waiting"; show(b, n > 0); b.classList.toggle("alert", n > 0);
@@ -1647,6 +1658,7 @@
     readJ(OB_NOTE).forEach(function (x) { a.push({ kind: "note", x: x }); });
     readJ(OB_TNOTE).forEach(function (x) { a.push({ kind: "tnote", x: x }); });
     readJ(OB_LINE).forEach(function (x) { a.push({ kind: "line", x: x }); });
+    readJ(OB_EDIT).forEach(function (x) { a.push({ kind: "ledit", x: x }); });
     S.ph.forEach(function (x) { a.push({ kind: "photo", x: x }); });
     return a;
   }
@@ -1670,6 +1682,8 @@
   function sendOne(it) {
     var x = it.x, base = { req_id: x.id, at: x.at, job_id: x.job_id || "", number: x.number };
     if (it.kind === "tnote") return techNotePost(x);
+    if (it.kind === "ledit") return clockPost(Object.assign(base, x.del ? { action: "linedel", line_id: x.line_id } : { action: "lineedit", line_id: x.line_id, quantity: x.qty, unit_price: x.price }))
+      .then(function (r) { if (r && !r.ok && /Unknown action/.test(r.error || "")) r.error = "Changing lines isn't switched on yet — the Job Clock script needs its update."; return r; });
     if (it.kind === "stamp") return clockPost(Object.assign(base, { action: "stamp", event: x.event }));
     if (it.kind === "note") return clockPost(Object.assign(base, { action: "note", text: x.text, clean: x.clean ? 1 : 0 }), x.clean ? 45000 : 0);
     if (it.kind === "line") return clockPost(Object.assign(base, { action: "lineitem", name: x.name, description: x.description || "", quantity: x.qty, unit_price: x.price, unit_cost: x.cost || 0, kind: x.lkind || "labor", taxable: x.taxable !== false, service_item_id: x.uuid || "" }));
@@ -1687,7 +1701,7 @@
       var it = items[i++];
       patchItem(it.kind, it.x.id, { sending: true });
       sendOne(it).then(function (r) {
-        if (r && r.ok) { removeItem(it.kind, it.x.id); sent++; if (it.kind === "stamp") stamps++; if ((it.kind === "line" || it.kind === "tnote") && S.linesFor === it.x.number) loadLines(S.linesFor, true); }
+        if (r && r.ok) { removeItem(it.kind, it.x.id); sent++; if (it.kind === "stamp") stamps++; if ((it.kind === "line" || it.kind === "tnote" || it.kind === "ledit") && S.linesFor === it.x.number) loadLines(S.linesFor, true); }
         else if (/access code|Too many wrong/.test((r && r.error) || "")) { patchItem(it.kind, it.x.id, { sending: false }); flushing = false; return; }   // gr-common already showed the code card
         else patchItem(it.kind, it.x.id, { sending: false, err: (r && r.error) || "unknown error" });
         next();
@@ -1730,7 +1744,7 @@
       box.appendChild(vb);
     }
     var fr = el("div", "frow");
-    var nb = el("button", "btn", "Save private note"); nb.type = "button";
+    var nb = el("button", "btn send", "Save private note"); nb.type = "button"; nb.id = "noteSave";
     nb.onclick = function () {
       if (nb.disabled) return;
       nb.disabled = true;
@@ -1852,16 +1866,68 @@
     if (S.tnHas && S.lines[it.number]) S.tnHas(S.lines[it.number].lines.some(function (l) { return String(l.name || "").trim().toLowerCase() === TN_NAME.toLowerCase(); }));
     box.innerHTML = "";
     var have = S.lines[it.number], pend = readJ(OB_LINE).filter(function (x) { return x.number === it.number; });
+    var edits = {}; readJ(OB_EDIT).forEach(function (x) { if (x.number === it.number) edits[x.line_id] = x; });   // changes not sent yet, by line
     var any = false, total = 0;
-    if (have) have.lines.forEach(function (l) { var r = el("div", "ln"); r.appendChild(el("span", "q", l.qty + "×")); r.appendChild(el("span", "nm", l.name)); r.appendChild(el("span", "pr", dollars(l.price * l.qty))); box.appendChild(r); any = true; total += l.price * l.qty; });
+    if (have) have.lines.forEach(function (l) {
+      var e = edits[l.id], qty = e && !e.del ? e.qty : l.qty, price = e && !e.del ? e.price : l.price, gone = !!(e && e.del);
+      var can = l.can_edit !== false && String(l.name || "").trim().toLowerCase() !== TN_NAME.toLowerCase();   // older script: no can_edit, so go by the name
+      var r = el(can ? "button" : "div", "ln" + (can ? " tap" : "") + (e ? " pend" : "") + (gone ? " gone" : "")); if (can) { r.type = "button"; r.setAttribute("aria-label", "Change or delete " + l.name); }
+      r.appendChild(el("span", "q", qty + "×"));
+      r.appendChild(el("span", "nm", l.name + (e ? (e.err ? " — ❌ " + e.err : gone ? " — deleting, waiting to send" : " — change waiting to send") : "")));
+      r.appendChild(el("span", "pr", dollars(price * qty)));
+      if (can) { r.appendChild(el("span", "ed", "✎")); r.onclick = function () { openLineEdit(it, l, e); }; }
+      box.appendChild(r); any = true; if (!gone) total += price * qty;
+    });
     pend.forEach(function (x) { var r = el("div", "ln pend"); r.appendChild(el("span", "q", x.qty + "×")); r.appendChild(el("span", "nm", x.name + (x.err ? " — ❌ " + x.err : " — waiting to send"))); r.appendChild(el("span", "pr", dollars(x.price * x.qty))); box.appendChild(r); any = true; total += x.price * x.qty; });
     if (!any) box.appendChild(el("div", "ln none", have ? "No line items on this job yet." : "Can't load the job's line items with no signal — anything you add is saved and sent later."));
-    else if (have) { var t = el("div", "ln tot"); t.appendChild(el("span", "q", "")); t.appendChild(el("span", "nm", "Total" + (pend.length ? " (incl. waiting)" : ""))); t.appendChild(el("span", "pr", dollars(total))); box.appendChild(t); }
+    else if (have) { var t = el("div", "ln tot"); t.appendChild(el("span", "q", "")); t.appendChild(el("span", "nm", "Total" + (pend.length || Object.keys(edits).length ? " (incl. waiting)" : ""))); t.appendChild(el("span", "pr", dollars(total))); box.appendChild(t); }
+  }
+  // Change the quantity or price of a line that is already on the job, or delete it. Queued like everything else on the
+  // sheet; the Job Clock script makes the change in HCP and logs who changed what in the job's private note.
+  function openLineEdit(it, l, e) {
+    var host = S.lineEditBox; if (!host || !document.body.contains(host)) return;
+    host.innerHTML = "";
+    var qty0 = e && !e.del ? e.qty : l.qty, price0 = e && !e.del ? e.price : l.price;
+    var p = el("div", "addp"); p.id = "lineEdit";
+    p.appendChild(el("div", "nm", l.name));
+    var g = el("div", "g");
+    var lq = el("label", null, "Quantity"), qIn = el("input"); qIn.type = "number"; qIn.min = "0.01"; qIn.step = "0.01"; qIn.inputMode = "decimal"; qIn.value = String(qty0); lq.appendChild(qIn); g.appendChild(lq);
+    var lp = el("label", null, "Price each ($)"), pIn = el("input"); pIn.type = "number"; pIn.min = "0"; pIn.step = "0.01"; pIn.inputMode = "decimal"; pIn.value = (price0 / 100).toFixed(2); lp.appendChild(pIn); g.appendChild(lp);
+    p.appendChild(g);
+    p.appendChild(el("div", "sub2", "On the job now: " + l.qty + " × " + dollars(l.price) + ". The office can see who changed it."));
+    function queue(item) {                              // one waiting change per line: a newer one replaces it
+      var list = readJ(OB_EDIT).filter(function (x) { return !(x.number === it.number && x.line_id === l.id && !x.sending); });
+      list.push(Object.assign({ id: rid(), at: new Date().toISOString(), job_id: it.job_id || "", number: it.number, customer: it.customer || "", line_id: l.id, name: l.name, oldQty: l.qty, oldPrice: l.price, tries: 0 }, item));
+      setList(OB_EDIT, list); host.innerHTML = ""; renderLines(); flushSoon();
+    }
+    var fr = el("div", "frow"), save = el("button", "btn send", "Save changes"), cancel = el("button", "btn", "Cancel"); save.type = cancel.type = "button"; save.id = "lineSave";
+    save.onclick = function () {
+      var qty = Math.round((parseFloat(qIn.value) || 0) * 100) / 100, price = Math.round((parseFloat(pIn.value) || 0) * 100);
+      if (!(qty > 0)) { qIn.focus(); return; }
+      if (pIn.value.trim() === "" || price < 0) { pIn.focus(); return; }
+      if (qty === l.qty && price === l.price) {         // back to what's on the job: drop any waiting change
+        setList(OB_EDIT, readJ(OB_EDIT).filter(function (x) { return !(x.number === it.number && x.line_id === l.id && !x.sending); })); host.innerHTML = ""; renderLines(); return;
+      }
+      queue({ del: false, qty: qty, price: price });
+      fmsg("✏️ " + l.name + " → " + qty + " × " + dollars(price) + " saved. Sending…", "wait");
+    };
+    cancel.onclick = function () { host.innerHTML = ""; };
+    fr.appendChild(save); fr.appendChild(cancel); p.appendChild(fr);
+    var fr2 = el("div", "frow"), del = el("button", "btn danger", "Delete this line"); del.type = "button"; del.id = "lineDelete";
+    del.onclick = function () {
+      if (!confirm("Delete " + l.qty + " × " + l.name + " (" + dollars(l.price * l.qty) + ") from job #" + it.number + "?\nThis takes it off the invoice.")) return;
+      queue({ del: true, qty: l.qty, price: l.price });
+      fmsg("🗑 " + l.name + " will be taken off the job. Sending…", "wait");
+    };
+    fr2.appendChild(del); p.appendChild(fr2);
+    host.appendChild(p);
+    try { p.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (x) {}
   }
   function lineTools(box, it) {
     box.appendChild(el("div", "ft", "Line items"));
-    box.appendChild(el("div", "sub2", "Search the price book, or add a custom line. Prices can be edited before adding."));
+    box.appendChild(el("div", "sub2", "Search the price book, or add a custom line. Tap a line that's already on the job to change its quantity or price, or delete it."));
     var lb = el("div", "lines"); box.appendChild(lb);
+    var eb = el("div"); box.appendChild(eb); S.lineEditBox = eb;
     S.lineIt = it; S.linesBox = lb; S.linesFor = it.number;
     renderLines(); loadLines(it.number, false);
     var srch = el("input", "srch"); srch.type = "search"; srch.placeholder = "Search the price book (e.g. hose bib, 50 gal water heater)"; srch.setAttribute("aria-label", "Search the price book"); srch.autocomplete = "off";
@@ -1884,7 +1950,7 @@
       var km = el("label"), kMat = el("input"); kMat.type = "radio"; kMat.name = "lkind"; kMat.value = "materials"; km.appendChild(kMat); km.appendChild(document.createTextNode("Materials"));
       chk.appendChild(kl); chk.appendChild(km); panel.appendChild(chk);
       var fr = el("div", "frow");
-      var add = el("button", "btn pri", "Add to job"); add.type = "button";
+      var add = el("button", "btn send", "Add to job"); add.type = "button";
       add.onclick = function () {
         var name = x ? x.name : (nameIn.value || "").trim(); if (!name) { nameIn.focus(); return; }
         var qty = Math.round((parseFloat(qIn.value) || 0) * 100) / 100; if (!(qty > 0)) { qIn.focus(); return; }
@@ -1961,7 +2027,7 @@
       if (has && !picked) setMode("append");
       hint.textContent = "What you did, for the invoice — the customer sees this. The wording is cleaned up by AI before it goes on." + (has ? " This job already has Technician's Notes: Add keeps them, New / Replace overwrites them." : "");
     };
-    var fr = el("div", "frow"), sb = el("button", "btn pri", "Send to the job"); sb.type = "button"; sb.id = "tnSend"; fr.appendChild(sb); box.appendChild(fr);
+    var fr = el("div", "frow"), sb = el("button", "btn send", "Send to the job"); sb.type = "button"; sb.id = "tnSend"; fr.appendChild(sb); box.appendChild(fr);
     var msg = el("div", "fmsg hidden"); msg.id = "tnMsg"; box.appendChild(msg);
     function tell(text, kind) { msg.textContent = text || ""; msg.className = "fmsg " + (text ? kind || "wait" : "hidden"); }
     ta.oninput = function () { tell(""); };
@@ -2021,7 +2087,7 @@
         out.appendChild(d);
         return { x: x, ck: ck, qIn: qIn, pIn: pIn, nameIn: nameIn };
       });
-      var fr2 = el("div", "frow"), add = el("button", "btn pri", ""); add.type = "button"; add.id = "lineAddAll"; fr2.appendChild(add); out.appendChild(fr2);
+      var fr2 = el("div", "frow"), add = el("button", "btn send", ""); add.type = "button"; add.id = "lineAddAll"; fr2.appendChild(add); out.appendChild(fr2);
       function picked() { return rows.filter(function (r) { return r.ck.checked; }); }
       function count() { var n = picked().length; add.textContent = n ? "Add " + n + (n === 1 ? " line" : " lines") + " to the job" : "Nothing ticked"; add.disabled = !n; }
       count();
@@ -2071,9 +2137,9 @@
     if (!items.length) sh.appendChild(el("div", "kind", "Nothing waiting."));
     items.forEach(function (it) {
       var x = it.x, d = el("div", "ob");
-      var label = it.kind === "stamp" ? EVL[x.event] : it.kind === "tnote" ? "Technician's notes" : it.kind === "note" ? "Private note" : it.kind === "line" ? "Line item" : "Photo";
+      var label = it.kind === "stamp" ? EVL[x.event] : it.kind === "tnote" ? "Technician's notes" : it.kind === "ledit" ? (x.del ? "Delete line" : "Change line") : it.kind === "note" ? "Private note" : it.kind === "line" ? "Line item" : "Photo";
       d.appendChild(el("b", null, label + " · job " + x.number + (x.customer ? " · " + x.customer : "")));
-      d.appendChild(el("div", "oz", dfmt(x.at) + (it.kind === "note" || it.kind === "tnote" ? " — " + (it.kind === "tnote" ? (x.mode === "append" ? "add: " : "replace: ") : "") + x.text.slice(0, 80) : it.kind === "line" ? " — " + x.qty + " × " + x.name + " @ " + dollars(x.price) : "")));
+      d.appendChild(el("div", "oz", dfmt(x.at) + (it.kind === "ledit" ? " — " + (x.del ? x.oldQty + " × " + x.name + " @ " + dollars(x.oldPrice) : x.name + ": " + x.oldQty + " × " + dollars(x.oldPrice) + " → " + x.qty + " × " + dollars(x.price)) : it.kind === "note" || it.kind === "tnote" ? " — " + (it.kind === "tnote" ? (x.mode === "append" ? "add: " : "replace: ") : "") + x.text.slice(0, 80) : it.kind === "line" ? " — " + x.qty + " × " + x.name + " @ " + dollars(x.price) : "")));
       d.appendChild(el("div", "oz" + (x.err ? " err" : ""), x.sending ? "Sending…" : x.err ? "❌ " + x.err : "Waiting for signal" + (x.tries ? " · tried " + x.tries + "×" : "")));
       var oa = el("div", "oa");
       var sn = el("button", null, "Send now"); sn.onclick = function () { patchItem(it.kind, x.id, { err: "" }); flush(x.id); }; if (x.sending) sn.disabled = true;
@@ -2081,7 +2147,7 @@
       oa.appendChild(sn); oa.appendChild(dl); d.appendChild(oa); sh.appendChild(d);
     });
     var acts = el("div", "acts");
-    var all = el("button", "btn pri", "Send all now"); all.onclick = function () { allItems().forEach(function (it) { if (it.x.err) patchItem(it.kind, it.x.id, { err: "" }); }); flush(); };
+    var all = el("button", "btn send", "Send all now"); all.onclick = function () { allItems().forEach(function (it) { if (it.x.err) patchItem(it.kind, it.x.id, { err: "" }); }); flush(); };
     var cl = el("button", "btn", "Close"); cl.onclick = closeSheet; acts.appendChild(all); acts.appendChild(cl);
     sh.appendChild(acts); show($("shade"), true); show(sh, true); popPush();
   }

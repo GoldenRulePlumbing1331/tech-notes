@@ -46,7 +46,7 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   const srv = spawn("node", [path.join(__dirname, "serve.js"), ROOT, String(PORT)], { stdio: "ignore" });
   await new Promise(r => setTimeout(r, 600));
   const browser = await chromium.launch();
-  const geoAsked = [], applied = [], notes = [], lines = [], heardByServer = [], techNotes = [];
+  const geoAsked = [], applied = [], notes = [], lines = [], heardByServer = [], techNotes = [], lineChanges = [];
   let voiceOn = true;
   async function open(viewport) {
     const ctx = await browser.newContext({ viewport, serviceWorkers: "block", timezoneId: "America/New_York", deviceScaleFactor: 2 });
@@ -71,7 +71,8 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
         { group: "upcoming", kind: "job", job_id: ITEMS[10].job_id, number: ITEMS[10].number, customer: "AdamsRay", title: "Leaking faucet", address: "14 Pine St, Phoenixville", when: "Today · 10:00 AM–12:00 PM", date: T, employee_ids: [], amount: 350, status: "scheduled", url: "" },
         { group: "unscheduled", kind: "job", job_id: "job_49002", number: "49002", customer: "NoDateYet", title: "Water heater quote", address: "8 Later Ln, Malvern", when: "Not scheduled", date: "", created: "Nov 28", employee_ids: [], amount: 0, status: "needs scheduling", url: "" }] }) });
       if (!p.action && p.summary !== undefined) { techNotes.push(p); return route.fulfill({ status: 200, contentType: "text/plain", body: "✅ Job " + p.job + " updated: Technician's Notes " + (p.mode === "append" ? "added to." : "set.") }); }
-      if (p.action === "lines" && p.number === ITEMS[3].number) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, job_id: p.job_id, number: p.number, total: 18500, lines: [{ id: "li1", name: "Technician's Notes", qty: 1, price: 0, kind: "labor" }, { id: "li2", name: "Kitchen sink clog", qty: 1, price: 18500, kind: "labor" }] }) });
+      if (p.action === "lines" && p.number === ITEMS[3].number) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, job_id: p.job_id, number: p.number, total: 18500, lines: [{ id: "li1", name: "Technician's Notes", qty: 1, price: 0, kind: "labor", can_edit: false }, { id: "li2", name: "Kitchen sink clog", qty: 1, price: 18500, kind: "labor", can_edit: true }, { id: "li3", name: "Repeat customer", qty: 1, price: 2500, kind: "fixed discount", can_edit: false }] }) });
+      if (p.action === "lineedit" || p.action === "linedel") { lineChanges.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, message: "✅ done" }) }); }
       if (p.action === "note") { notes.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, message: "✅ Note added." }) }); }
       if (p.action === "lineitem") { lines.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, message: "✅ Line added." }) }); }
       if (p.action === "voice_lines" && voiceOn) { heardByServer.push(p.text); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, said: p.text, items: [
@@ -125,6 +126,21 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   await page.locator("#tnText").fill("Also cleared the trap."); await page.click("#tnSend"); await page.waitForTimeout(1600);
   ok("tech notes: Add keeps what's there", techNotes.length === 2 && techNotes[1].mode === "append" && techNotes[1].job === ITEMS[3].number && techNotes[1].summary === "Also cleared the trap.", JSON.stringify(techNotes[1] || {}).slice(0, 200));
   await shot(page, "tech-notes-phone.png");
+  ok("send buttons: the ones that put something on the job share one stand-out colour, apart from the mic buttons", await page.evaluate(() => { const bg = e => getComputedStyle(e).backgroundColor; const send = [document.querySelector("#tnSend"), document.querySelector("#noteSave")]; const mic = document.querySelector("#tnMic"); return send.every(e => e && bg(e) === bg(send[0])) && bg(send[0]) === "rgb(242, 182, 50)" && bg(mic) !== bg(send[0]); }));
+  // ---------- lines already on the job: change the quantity or price, or delete ----------
+  ok("line edit: lines on the job can be tapped, except Technician's Notes and discounts", (await count("#sheet .lines button.ln.tap")) === 1 && (await count("#sheet .lines div.ln:not(.tot)")) === 2, (await texts("#sheet .lines .ln")).join(" | "));
+  await page.locator("#sheet .lines button.ln.tap").click(); await page.waitForTimeout(200);
+  const eIn = page.locator("#lineEdit input[type=number]");
+  ok("line edit: opens with what's on the job", (await eIn.nth(0).inputValue()) === "1" && (await eIn.nth(1).inputValue()) === "185.00" && /On the job now: 1 × \$185\.00/.test(await page.locator("#lineEdit .sub2").textContent()));
+  await page.click("#lineSave"); await page.waitForTimeout(1200);
+  ok("line edit: saving with nothing changed sends nothing", lineChanges.length === 0 && (await count("#lineEdit")) === 0);
+  await page.locator("#sheet .lines button.ln.tap").click(); await page.waitForTimeout(200);
+  await eIn.nth(0).fill("2"); await eIn.nth(1).fill("200"); await page.click("#lineSave"); await page.waitForTimeout(1600);
+  ok("line edit: a new quantity and price go to that line on that job", lineChanges.length === 1 && lineChanges[0].action === "lineedit" && lineChanges[0].line_id === "li2" && lineChanges[0].quantity === 2 && lineChanges[0].unit_price === 20000 && lineChanges[0].number === ITEMS[3].number && !!lineChanges[0].req_id, JSON.stringify(lineChanges).slice(0, 260));
+  await page.locator("#sheet .lines button.ln.tap").click(); await page.waitForTimeout(200);
+  await shot(page, "line-edit-phone.png");
+  await page.click("#lineDelete"); await page.waitForTimeout(1600);   // the confirm box is accepted by the test
+  ok("line edit: Delete asks first, then removes that line", lineChanges.length === 2 && lineChanges[1].action === "linedel" && lineChanges[1].line_id === "li2", JSON.stringify(lineChanges[1] || {}).slice(0, 200));
   await shut(); await page.waitForTimeout(150);
   await page.locator("#grid .blk.job", { hasText: "LeeBob" }).click(); await page.waitForTimeout(300);
   await page.evaluate(() => { window.__wake = { req: 0, rel: 0 }; });

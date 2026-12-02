@@ -96,6 +96,8 @@ function clockAction_(p) {
       case 'search':   return ckSmartSearch_(p);
       case 'lineitem': return ckLineItem_(p, who);
       case 'voice_lines': return ckVoiceLines_(p);
+      case 'lineedit': return ckLineChange_(p, who, false);
+      case 'linedel':  return ckLineChange_(p, who, true);
       default:      throw new Error('Unknown action.');
     }
   } catch (err) {
@@ -565,9 +567,93 @@ function ckSmartSearch_(p) {
 function ckLines_(p) {
   const job = p.job_id ? hcp_('get', '/jobs/' + encodeURIComponent(p.job_id)) : ckJobByNumber_(p.number);
   const r = hcp_('get', `/jobs/${job.id}/line_items`);
-  const lines = (r.data || []).map(li => ({ id: li.id, name: li.name, qty: Number(li.quantity) || 0, price: Number(li.unit_price) || 0, kind: li.kind || '' }));
+  const lines = (r.data || []).map(li => ({ id: li.id, name: li.name, qty: Number(li.quantity) || 0, price: Number(li.unit_price) || 0, kind: li.kind || '', can_edit: ckLineEditable_(li) === '' }));
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
   return { ok: true, job_id: job.id, number: String(job.invoice_number || ''), lines: lines, total: total };
+}
+
+const CK_LINES_NOTE_ = '🧾 Line items added or changed from the Board';
+/** '' when the Board may change or delete this line, otherwise why not. */
+function ckLineEditable_(li) {
+  if (String(li.name || '').trim().toLowerCase() === "technician's notes") return "Change the Technician's Notes in the notes section instead.";
+  if (!/^(labor|materials)$/.test(String(li.kind || 'labor'))) return 'Discount and gratuity lines can only be changed in HCP.';
+  return '';
+}
+
+/**
+ * Change the quantity and/or price of a line that is already on the job, or delete it (del = true). Any tech can.
+ * The line's other values are sent back unchanged, so only what was edited moves. Every change is written to the
+ * job's grouped "line items" private note with who, when, and the old and new values.
+ */
+function ckLineChange_(p, who, del) {
+  const reqId = String(p.req_id || '').replace(/[^\w-]/g, '').slice(0, 64);
+  if (reqId) { const prior = ckRecall_(reqId); if (prior) return prior; }
+  const lineId = String(p.line_id || '').trim();
+  if (!lineId) throw new Error('No line was picked.');
+  const result = withLock_(() => {
+    const job = p.job_id ? hcp_('get', '/jobs/' + encodeURIComponent(p.job_id)) : ckJobByNumber_(p.number);
+    const out = ckJobOut_(job), event = del ? 'linedel' : 'lineedit';
+    const cur = ((hcp_('get', `/jobs/${job.id}/line_items`).data) || []).filter(li => String(li.id) === lineId)[0];
+    if (!cur) {
+      if (del) return { ok: true, message: `That line was already off job ${out.number}.`, job: out, event: event, pressed: '', gone: true };
+      throw new Error('That line is no longer on the job. Refresh the job and try again.');
+    }
+    const why = ckLineEditable_(cur); if (why) throw new Error(why);
+    const at = ckParse_(p.at) || new Date(), when = Utilities.formatDate(at, ckTz_(), 'EEE MMM d, h:mm a');
+    const oldQty = Number(cur.quantity) || 0, oldPrice = Number(cur.unit_price) || 0, usd = c => '$' + (c / 100).toFixed(2);
+    let line = '', message = '';
+    if (del) {
+      hcp_('delete', `/jobs/${job.id}/line_items/${cur.id}`);
+      line = `${when} — ${who} DELETED ${oldQty} × ${cur.name} @ ${usd(oldPrice)}`;
+      message = `✅ ${cur.name} taken off job ${out.number}.`;
+    } else {
+      const has = v => v !== undefined && v !== null && v !== '';
+      const qty = has(p.quantity) ? Math.round(Number(p.quantity) * 100) / 100 : oldQty;
+      const price = has(p.unit_price) ? Math.round(Number(p.unit_price)) : oldPrice;
+      if (!(qty > 0)) throw new Error('Quantity must be more than 0. To remove the line, delete it.');
+      if (!isFinite(price) || price < 0) throw new Error('That price isn\'t a number.');
+      if (qty === oldQty && price === oldPrice) return { ok: true, message: 'Nothing changed.', job: out, event: event, pressed: '', unchanged: true };
+      hcp_('put', `/jobs/${job.id}/line_items/${cur.id}`, { name: cur.name, description: cur.description || '', unit_price: price, unit_cost: cur.unit_cost, quantity: qty, kind: cur.kind, taxable: cur.taxable });
+      const what = [qty !== oldQty ? `qty ${oldQty} → ${qty}` : '', price !== oldPrice ? `price ${usd(oldPrice)} → ${usd(price)}` : ''].filter(Boolean).join(', ');
+      line = `${when} — ${who} CHANGED ${cur.name}: ${what}`;
+      message = `✅ ${cur.name} on job ${out.number}: ${what}.`;
+    }
+    try { ckGroupNote_(job.id, 'lines', CK_LINES_NOTE_, line); } catch (e) { console.warn('line change note failed: ' + e.message); }
+    console.log(`clock ${event} ✅ job ${out.number} — ${line}`);
+    return { ok: true, message: message, job: out, event: event, pressed: '', line_id: cur.id };
+  });
+  if (reqId) ckRemember_(reqId, result);
+  return result;
+}
+
+/**
+ * Run from the editor after deploying. On the newest "Test Customer" job only: adds a $0 test line, changes it to
+ * 2 × $1.00, reads it back, deletes it, and checks it is gone. Leaves the job as it found it (plus the log note).
+ */
+function verifyLineEdit() {
+  let job = null;
+  for (let page = 1; page <= 10 && !job; page++) {
+    const r = hcp_('get', `/jobs?page=${page}&page_size=100&sort_by=created_at&sort_direction=desc`);
+    job = (r.jobs || []).filter(j => { const c = j.customer || {}; return String(c.first_name || '').trim().toLowerCase() === 'test' && String(c.last_name || '').trim().toLowerCase() === 'customer'; })[0] || null;
+    if (page >= (r.total_pages || 0)) break;
+  }
+  if (!job) { console.log('❌ No job found for "Test Customer".'); return; }
+  console.log(`Job ${job.invoice_number} · ${[(job.customer || {}).first_name, (job.customer || {}).last_name].filter(Boolean).join(' ')}`);
+  const stamp = Date.now(), name = 'Board edit test — delete me';
+  let id = '';
+  try {
+    id = ckLineItem_({ req_id: 'vle_a_' + stamp, at: new Date().toISOString(), job_id: job.id, name: name, quantity: 1, unit_price: 0, kind: 'labor' }, 'Board test').line_id;
+    console.log('✅ added test line ' + id);
+    const e = ckLineChange_({ req_id: 'vle_e_' + stamp, at: new Date().toISOString(), job_id: job.id, line_id: id, quantity: 2, unit_price: 100 }, 'Board test', false);
+    console.log(e.message);
+    const now = ckLines_({ job_id: job.id }).lines.filter(l => l.id === id)[0];
+    console.log(now && now.qty === 2 && now.price === 100 ? '✅ read back: 2 × $1.00' : '❌ read back: ' + JSON.stringify(now));
+  } catch (err) { console.log('❌ edit: ' + err.message); }
+  try {
+    if (id) { console.log(ckLineChange_({ req_id: 'vle_d_' + stamp, at: new Date().toISOString(), job_id: job.id, line_id: id }, 'Board test', true).message); }
+    const left = ckLines_({ job_id: job.id }).lines.filter(l => l.id === id || l.name === name);
+    console.log(left.length ? '❌ the test line is still on the job — delete "' + name + '" in HCP.' : '✅ test line is gone; the job is as it was.');
+  } catch (err) { console.log('❌ delete: ' + err.message + (id ? ' — delete "' + name + '" from job ' + job.invoice_number + ' in HCP.' : '')); }
 }
 
 function ckLineItem_(p, who) {
@@ -591,7 +677,7 @@ function ckLineItem_(p, who) {
     }
     if (!li) li = hcp_('post', `/jobs/${job.id}/line_items`, body);
     try {
-      ckGroupNote_(job.id, 'lines', '🧾 Line items added from the Board', `${Utilities.formatDate(at, tz, 'EEE MMM d, h:mm a')} — ${who}: ${qty} × ${name} @ $${(body.unit_price / 100).toFixed(2)}`);
+      ckGroupNote_(job.id, 'lines', CK_LINES_NOTE_, `${Utilities.formatDate(at, tz, 'EEE MMM d, h:mm a')} — ${who}: ${qty} × ${name} @ $${(body.unit_price / 100).toFixed(2)}`);
     } catch (e) { console.warn('line item note failed: ' + e.message); }
     const out = ckJobOut_(job);
     console.log(`clock lineitem ✅ job ${out.number} "${name}" x${qty} by ${who}${linked ? ' (price book)' : ''}`);
