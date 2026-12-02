@@ -46,7 +46,7 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   const srv = spawn("node", [path.join(__dirname, "serve.js"), ROOT, String(PORT)], { stdio: "ignore" });
   await new Promise(r => setTimeout(r, 600));
   const browser = await chromium.launch();
-  const geoAsked = [], applied = [], notes = [], lines = [], heardByServer = [];
+  const geoAsked = [], applied = [], notes = [], lines = [], heardByServer = [], techNotes = [];
   let voiceOn = true;
   async function open(viewport) {
     const ctx = await browser.newContext({ viewport, serviceWorkers: "block", timezoneId: "America/New_York", deviceScaleFactor: 2 });
@@ -70,6 +70,8 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
         { group: "past", kind: "job", job_id: "job_49001", number: "49001", customer: "OldOpen", title: "Drain cleaning", address: "3 Past Rd, Exton", when: "Mon, Nov 30 · 1:00 PM–3:00 PM", date: "2026-11-30", employee_ids: [], amount: 0, status: "scheduled", url: "" },
         { group: "upcoming", kind: "job", job_id: ITEMS[10].job_id, number: ITEMS[10].number, customer: "AdamsRay", title: "Leaking faucet", address: "14 Pine St, Phoenixville", when: "Today · 10:00 AM–12:00 PM", date: T, employee_ids: [], amount: 350, status: "scheduled", url: "" },
         { group: "unscheduled", kind: "job", job_id: "job_49002", number: "49002", customer: "NoDateYet", title: "Water heater quote", address: "8 Later Ln, Malvern", when: "Not scheduled", date: "", created: "Nov 28", employee_ids: [], amount: 0, status: "needs scheduling", url: "" }] }) });
+      if (!p.action && p.summary !== undefined) { techNotes.push(p); return route.fulfill({ status: 200, contentType: "text/plain", body: "✅ Job " + p.job + " updated: Technician's Notes " + (p.mode === "append" ? "added to." : "set.") }); }
+      if (p.action === "lines" && p.number === ITEMS[3].number) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, job_id: p.job_id, number: p.number, total: 18500, lines: [{ id: "li1", name: "Technician's Notes", qty: 1, price: 0, kind: "labor" }, { id: "li2", name: "Kitchen sink clog", qty: 1, price: 18500, kind: "labor" }] }) });
       if (p.action === "note") { notes.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, message: "✅ Note added." }) }); }
       if (p.action === "lineitem") { lines.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, message: "✅ Line added." }) }); }
       if (p.action === "voice_lines" && voiceOn) { heardByServer.push(p.text); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, said: p.text, items: [
@@ -108,6 +110,24 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   // ---------- Job details: talk a private note, say the line items; the screen stays on while listening ----------
   await page.locator("#grid .blk.job", { hasText: "LeeBob" }).click(); await page.waitForTimeout(300);
   ok("voice: the job sheet has a mic for the note and one for line items", (await count("#noteMic")) === 1 && (await count("#lineMic")) === 1);
+  ok("tech notes: the job sheet has its own Technician's notes section, starting on New / Replace", (await count("#tnText")) === 1 && (await count("#tnMic")) === 1 && (await page.locator("#tnReplace").getAttribute("aria-pressed")) !== "false" && /on/.test(await page.locator("#tnReplace").getAttribute("class") || ""));
+  await page.click("#tnSend"); await page.waitForTimeout(2700);
+  ok("tech notes: nothing to send is said plainly", /Add your notes first/.test(await page.locator("#tnMsg").textContent()) && techNotes.length === 0);
+  await page.evaluate(() => { window.__say = "um replaced the sump pump and the check valve tested it twice"; });
+  await page.click("#tnMic"); await page.waitForTimeout(250);
+  ok("tech notes: talked in", /replaced the sump pump/.test(await page.locator("#tnText").inputValue()));
+  await page.click("#tnSend"); await page.waitForTimeout(1600);
+  ok("tech notes: sent to the Job Notes script for this job, as New / Replace", techNotes.length === 1 && techNotes[0].job === ITEMS[1].number && techNotes[0].mode === "replace" && /check valve/.test(techNotes[0].summary) && techNotes[0].token === mock.GOOD && !!techNotes[0].req_id, JSON.stringify(techNotes).slice(0, 220));
+  ok("tech notes: the box clears and says it was saved", (await page.locator("#tnText").inputValue()) === "" && /Saved/.test(await page.locator("#tnMsg").textContent()));
+  await shut(); await page.waitForTimeout(150);
+  await page.locator("#grid .blk.job", { hasText: "GreenAmy" }).click(); await page.waitForTimeout(600);
+  ok("tech notes: a job that already has them starts on Add and says so", /on/.test(await page.locator("#tnAppend").getAttribute("class") || "") && /already has Technician's Notes/.test(await page.locator("#sheet .ftools .sub2").first().textContent()), await page.locator("#sheet .ftools .sub2").first().textContent());
+  await page.locator("#tnText").fill("Also cleared the trap."); await page.click("#tnSend"); await page.waitForTimeout(1600);
+  ok("tech notes: Add keeps what's there", techNotes.length === 2 && techNotes[1].mode === "append" && techNotes[1].job === ITEMS[3].number && techNotes[1].summary === "Also cleared the trap.", JSON.stringify(techNotes[1] || {}).slice(0, 200));
+  await shot(page, "tech-notes-phone.png");
+  await shut(); await page.waitForTimeout(150);
+  await page.locator("#grid .blk.job", { hasText: "LeeBob" }).click(); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__wake = { req: 0, rel: 0 }; });
   await page.evaluate(() => { window.__say = "uh so the PRV was shot swapped it for a three quarter gate code 4412"; });
   await page.click("#noteMic"); await page.waitForTimeout(250);
   ok("voice note: what's said lands in the note box", /PRV was shot/.test(await page.locator('#sheet textarea[aria-label="Private note"]').inputValue()) && /Listening/.test(await page.locator("#noteMic").textContent()));

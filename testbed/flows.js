@@ -151,7 +151,7 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   await page.click("#grid .blk.job"); await page.waitForTimeout(300);
   ok("board: job sheet with field tools", await vis("#sheet") && (await page.locator("#sheet .fb").count()) === 3);
   ok("board: job sheet links to the customer's history", (await page.locator('#sheet .acts a[href="history.html?q=6105551212&pick=CustomerTest"]').count()) === 1 && /Customer history/.test(await txt("#sheet .acts")));
-  await page.fill("#sheet textarea", "Gate code 1234"); await page.click("#sheet .frow .btn"); await page.waitForTimeout(1200);
+  await page.fill('#sheet textarea[aria-label="Private note"]', "Gate code 1234"); await page.locator("#sheet .frow .btn", { hasText: "Save private note" }).click(); await page.waitForTimeout(1200);
   const noteCall = log.filter(l => l.key === "clock" && /"action":"note"/.test(l.body)).pop();
   ok("board: private note sent through the clock script", !!noteCall && /Gate code 1234/.test(noteCall.body));
   ok("board: photos already on the job show in the sheet", (await page.locator("#sheet .jph a").count()) === 2 && (await page.locator("#sheet .jph a img").count()) === 1 && (await page.locator("#sheet .jph a.file").count()) === 1);
