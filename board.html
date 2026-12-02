@@ -242,6 +242,8 @@
   @keyframes vpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(198, 40, 40, .5); } 50% { box-shadow: 0 0 0 8px rgba(198, 40, 40, 0); } }
   @media (prefers-color-scheme: dark) { .vbtn { background: #2b4a73; } .vbtn.rec { background: #c62828; } }
   .vbox { margin-top: 8px; }
+  .tnmode { display: flex; margin-top: 8px; }
+  .tnmode button { flex: 1; padding: 9px 8px; font-size: 14px; }
   .vbox textarea { margin-top: 0; min-height: 60px; }
   .vprop { margin-top: 6px; }
   .vprop .top { display: flex; gap: 10px; align-items: flex-start; }
@@ -1573,7 +1575,7 @@
 
 
   // ---------- field tools: buttons, notes, photos (saved on the phone, sent when signal returns) ----------
-  var OB_STAMP = "grClockOutbox", OB_NOTE = "grBoardNotes", OB_LINE = "grBoardLines", CAT_K = "grBoardCatalog", TODAY_K = "grClockToday";   // stamps share the Job Clock page's outbox
+  var OB_STAMP = "grClockOutbox", OB_NOTE = "grBoardNotes", OB_LINE = "grBoardLines", OB_TNOTE = "grBoardTechNotes", CAT_K = "grBoardCatalog", TODAY_K = "grClockToday";   // stamps share the Job Clock page's outbox
   var EVL = { omw: "On my way", start: "Start", finish: "Finish" };
   var MIC_SVG = '<svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>';
   S.ph = [];
@@ -1623,8 +1625,8 @@
   }
   function b64(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(",")[1] || ""); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(blob); }); }
 
-  function outCount() { return readJ(OB_STAMP).length + readJ(OB_NOTE).length + readJ(OB_LINE).length + S.ph.length; }
-  function boxKey(kind) { return kind === "stamp" ? OB_STAMP : kind === "line" ? OB_LINE : OB_NOTE; }
+  function outCount() { return readJ(OB_STAMP).length + readJ(OB_NOTE).length + readJ(OB_TNOTE).length + readJ(OB_LINE).length + S.ph.length; }
+  function boxKey(kind) { return kind === "stamp" ? OB_STAMP : kind === "line" ? OB_LINE : kind === "tnote" ? OB_TNOTE : OB_NOTE; }
   function refreshOut() {
     var n = outCount(), b = $("outBtn");
     b.textContent = "📤 " + n + " waiting"; show(b, n > 0); b.classList.toggle("alert", n > 0);
@@ -1643,12 +1645,31 @@
     var a = [];
     readJ(OB_STAMP).forEach(function (x) { a.push({ kind: "stamp", x: x }); });
     readJ(OB_NOTE).forEach(function (x) { a.push({ kind: "note", x: x }); });
+    readJ(OB_TNOTE).forEach(function (x) { a.push({ kind: "tnote", x: x }); });
     readJ(OB_LINE).forEach(function (x) { a.push({ kind: "line", x: x }); });
     S.ph.forEach(function (x) { a.push({ kind: "photo", x: x }); });
     return a;
   }
+  // Technician's Notes go to the Job Notes script (the same one the Job Notes page uses): it tidies the wording and
+  // writes the $0 "Technician's Notes" line on the invoice. It answers in plain text, "✅ …" or "❌ …"; anything else
+  // (no signal, a Google error page) rejects so the note stays queued.
+  function techNotePost(x) {
+    var url = GR.endpoint("notes");
+    if (!url) return Promise.resolve({ ok: false, error: "Job Notes isn't connected yet (config.js)." });
+    return GR.post(url, { token: GR.code(), job: String(x.number), summary: x.text, mode: x.mode === "append" ? "append" : "replace", req_id: x.id }, 45000)
+      .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.text(); })
+      .then(function (t) {
+        t = String(t).trim();
+        if (t.indexOf("✅") !== 0 && t.indexOf("❌") !== 0) throw new Error("unexpected reply");
+        if (t.indexOf("✅") === 0) return { ok: true, message: t };
+        var err = t.replace(/^❌\s*/, "");
+        if (/access code|Too many wrong/.test(err)) B.showCode(err);   // this call doesn't go through GR.client, so show the code card here
+        return { ok: false, error: err };
+      });
+  }
   function sendOne(it) {
     var x = it.x, base = { req_id: x.id, at: x.at, job_id: x.job_id || "", number: x.number };
+    if (it.kind === "tnote") return techNotePost(x);
     if (it.kind === "stamp") return clockPost(Object.assign(base, { action: "stamp", event: x.event }));
     if (it.kind === "note") return clockPost(Object.assign(base, { action: "note", text: x.text, clean: x.clean ? 1 : 0 }), x.clean ? 45000 : 0);
     if (it.kind === "line") return clockPost(Object.assign(base, { action: "lineitem", name: x.name, description: x.description || "", quantity: x.qty, unit_price: x.price, unit_cost: x.cost || 0, kind: x.lkind || "labor", taxable: x.taxable !== false, service_item_id: x.uuid || "" }));
@@ -1666,7 +1687,7 @@
       var it = items[i++];
       patchItem(it.kind, it.x.id, { sending: true });
       sendOne(it).then(function (r) {
-        if (r && r.ok) { removeItem(it.kind, it.x.id); sent++; if (it.kind === "stamp") stamps++; if (it.kind === "line" && S.linesFor === it.x.number) loadLines(S.linesFor, true); }
+        if (r && r.ok) { removeItem(it.kind, it.x.id); sent++; if (it.kind === "stamp") stamps++; if ((it.kind === "line" || it.kind === "tnote") && S.linesFor === it.x.number) loadLines(S.linesFor, true); }
         else if (/access code|Too many wrong/.test((r && r.error) || "")) { patchItem(it.kind, it.x.id, { sending: false }); flushing = false; return; }   // gr-common already showed the code card
         else patchItem(it.kind, it.x.id, { sending: false, err: (r && r.error) || "unknown error" });
         next();
@@ -1699,6 +1720,7 @@
       row.appendChild(b);
     });
     box.appendChild(row);
+    techNotes(box, it);
     box.appendChild(el("div", "ft", "Private note")); box.appendChild(el("div", "sub2", "Goes on the job in HCP for the office and techs. The customer never sees it." + (GR.speech ? " A note you talk in is tidied up by AI on its way to the job." : "")));
     var ta = el("textarea"); ta.placeholder = "Add a private note to this job…"; ta.setAttribute("aria-label", "Private note"); ta.style.marginTop = "0"; box.appendChild(ta);
     var spoke = false;   // this note was talked in (at least partly): the server tidies it up before it goes on the job
@@ -1827,6 +1849,7 @@
   }
   function renderLines() {
     var box = S.linesBox, it = S.lineIt; if (!box || !document.body.contains(box)) return;
+    if (S.tnHas && S.lines[it.number]) S.tnHas(S.lines[it.number].lines.some(function (l) { return String(l.name || "").trim().toLowerCase() === TN_NAME.toLowerCase(); }));
     box.innerHTML = "";
     var have = S.lines[it.number], pend = readJ(OB_LINE).filter(function (x) { return x.number === it.number; });
     var any = false, total = 0;
@@ -1912,6 +1935,47 @@
     var st = null; srch.oninput = function () { if (st) clearTimeout(st); st = setTimeout(showHits, 150); };
     srch.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); showHits(); } };
     loadCatalog(false);
+  }
+
+  // Technician's notes: what was done, for the invoice. Typed or talked, tidied by AI, then written as the job's
+  // "Technician's Notes" line — New/Replace overwrites what's there, Add puts this after it (same as the Job Notes page).
+  var TN_NAME = "Technician's Notes";
+  function techNotes(box, it) {
+    box.appendChild(el("div", "ft", "Technician's notes"));
+    var hint = el("div", "sub2", "What you did, for the invoice — the customer sees this. The wording is cleaned up by AI before it goes on."); box.appendChild(hint);
+    var ta = el("textarea"); ta.id = "tnText"; ta.placeholder = "What did you do? Talk or type; fix anything before sending."; ta.setAttribute("aria-label", "Technician's notes"); ta.style.marginTop = "0"; box.appendChild(ta);
+    if (GR.speech) {
+      var vb = el("button", "vbtn"); vb.type = "button"; vb.id = "tnMic"; vb.innerHTML = MIC_SVG; var vl = el("span", null, "Talk the notes"); vb.appendChild(vl);
+      GR.micFor(vb, ta, { label: function (on) { vl.textContent = on ? "Listening… tap to stop" : "Talk the notes"; }, onError: function (t, k) { tell(t, k === "err" ? "err" : "wait"); } });
+      box.appendChild(vb);
+    }
+    var mode = "replace", picked = false;
+    var tg = el("div", "seg tnmode"), bR = el("button", "on", "New / Replace"), bA = el("button", null, "Add to notes"); bR.type = bA.type = "button"; bR.id = "tnReplace"; bA.id = "tnAppend";
+    tg.setAttribute("role", "group"); tg.setAttribute("aria-label", "Replace or add");
+    function setMode(m) { mode = m; bR.className = m === "replace" ? "on" : ""; bA.className = m === "append" ? "on" : ""; bR.setAttribute("aria-pressed", m === "replace"); bA.setAttribute("aria-pressed", m === "append"); }
+    bR.onclick = function () { picked = true; setMode("replace"); }; bA.onclick = function () { picked = true; setMode("append"); };
+    tg.appendChild(bR); tg.appendChild(bA); box.appendChild(tg);
+    // A job that already has Technician's Notes starts on "Add", so nothing is overwritten by accident.
+    S.tnHas = function (has) {
+      if (!document.body.contains(hint)) return;
+      if (has && !picked) setMode("append");
+      hint.textContent = "What you did, for the invoice — the customer sees this. The wording is cleaned up by AI before it goes on." + (has ? " This job already has Technician's Notes: Add keeps them, New / Replace overwrites them." : "");
+    };
+    var fr = el("div", "frow"), sb = el("button", "btn pri", "Send to the job"); sb.type = "button"; sb.id = "tnSend"; fr.appendChild(sb); box.appendChild(fr);
+    var msg = el("div", "fmsg hidden"); msg.id = "tnMsg"; box.appendChild(msg);
+    function tell(text, kind) { msg.textContent = text || ""; msg.className = "fmsg " + (text ? kind || "wait" : "hidden"); }
+    ta.oninput = function () { tell(""); };
+    sb.onclick = function () {
+      if (sb.disabled) return;
+      sb.disabled = true;
+      var once = false, go = function () {          // still listening: stop the mic and wait for the last phrase
+        if (once) return; once = true; sb.disabled = false;
+        var t = ta.value.trim(); if (!t) { tell("Add your notes first — talk or type what you did.", "err"); return; }
+        var l = readJ(OB_TNOTE); l.push({ id: rid(), text: t, mode: mode, at: new Date().toISOString(), job_id: it.job_id || "", number: it.number, customer: it.customer || "", tries: 0 }); setList(OB_TNOTE, l);
+        ta.value = ""; tell("📝 Saved — " + (mode === "append" ? "adding to the notes on the job" : "these become the job's notes") + ". Sending… If there's no signal it goes by itself later.", "ok"); flushSoon();
+      };
+      GR.stopAll(go); setTimeout(go, 2500);
+    };
   }
 
   // Say the line items ("replaced the hose bib and two half-inch shutoffs, plus an hour of labor"). The server (Claude
@@ -2007,9 +2071,9 @@
     if (!items.length) sh.appendChild(el("div", "kind", "Nothing waiting."));
     items.forEach(function (it) {
       var x = it.x, d = el("div", "ob");
-      var label = it.kind === "stamp" ? EVL[x.event] : it.kind === "note" ? "Private note" : it.kind === "line" ? "Line item" : "Photo";
+      var label = it.kind === "stamp" ? EVL[x.event] : it.kind === "tnote" ? "Technician's notes" : it.kind === "note" ? "Private note" : it.kind === "line" ? "Line item" : "Photo";
       d.appendChild(el("b", null, label + " · job " + x.number + (x.customer ? " · " + x.customer : "")));
-      d.appendChild(el("div", "oz", dfmt(x.at) + (it.kind === "note" ? " — " + x.text.slice(0, 80) : it.kind === "line" ? " — " + x.qty + " × " + x.name + " @ " + dollars(x.price) : "")));
+      d.appendChild(el("div", "oz", dfmt(x.at) + (it.kind === "note" || it.kind === "tnote" ? " — " + (it.kind === "tnote" ? (x.mode === "append" ? "add: " : "replace: ") : "") + x.text.slice(0, 80) : it.kind === "line" ? " — " + x.qty + " × " + x.name + " @ " + dollars(x.price) : "")));
       d.appendChild(el("div", "oz" + (x.err ? " err" : ""), x.sending ? "Sending…" : x.err ? "❌ " + x.err : "Waiting for signal" + (x.tries ? " · tried " + x.tries + "×" : "")));
       var oa = el("div", "oa");
       var sn = el("button", null, "Send now"); sn.onclick = function () { patchItem(it.kind, x.id, { err: "" }); flush(x.id); }; if (x.sending) sn.disabled = true;
