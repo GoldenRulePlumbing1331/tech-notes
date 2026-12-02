@@ -5,6 +5,7 @@ Runs the tech-notes pages under Playwright against a mock of the seven Apps Scri
     node flows.js ..        # 87 end-to-end checks: access code, every tool's main flow, offline drafts/outboxes, then fast open
     node offline.js .. out  # backend unreachable, fully offline through the service worker, and how it serves + updates saved pages; screenshots in out/
     node line-edit-server.js .. # Job Clock script: change / delete a line already on a job, HCP faked: 12 checks
+    node tech-codes.js ..    # access codes: a new tech gets the same code from every script's generateTechCodes(): 8 checks
     node voice-server.js .. # Job Clock script: AI tidy-up of talked notes and spoken line-item matching, AI reply canned: 12 checks
     node shots.js .. out    # one full-page screenshot per page (for before/after comparison)
     node views.js .. out    # Board's job sheet (Technician's notes, talked private notes, spoken line items, changing and deleting lines, screen kept awake), Unassigned list, Timeline and Map views: 83 checks; screenshots in out/

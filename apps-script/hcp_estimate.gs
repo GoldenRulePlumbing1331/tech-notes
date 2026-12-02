@@ -906,19 +906,50 @@ function verifyHistory() {
   else console.log('   No estimates with options on this customer to open.');
 }
 
+/**
+ * Issues an access code to every HCP employee who doesn't have one yet; everyone who has one keeps it.
+ * A new code is worked out from the employee's HCP id and this project's HCP_API_KEY, so running this in each of the
+ * tool projects (Job Notes, New Job, Dispatch, Estimate, Order, Job Clock, Job Inputs) gives the same person the same
+ * code everywhere — nothing has to be copied between projects. Codes issued before Dec 2026 were random and pasted
+ * across; they stay as they are. Logs only the new codes; listTechCodes() prints everyone's; whoNeedsCodes() shows
+ * who is missing one without changing anything. To revoke someone: Script Properties → TECH_CODES → delete their entry.
+ */
 function generateTechCodes() {
-  const codes = techCodes_();
-  const have = {};
+  const codes = techCodes_(), have = {}, fresh = [];
   Object.keys(codes).forEach(c => { have[codes[c]] = c; });
-  esEmployees_().forEach(e => {
+  techCodeEmployees_().forEach(e => {
     if (have[e.name]) return;
-    let code;
-    do { code = ''; for (let i = 0; i < ES.CODE_LENGTH; i++) code += Math.floor(Math.random() * 10); } while (codes[code] || code[0] === '0');
-    codes[code] = e.name; have[e.name] = code;
+    let code = '', n = 0;
+    do { code = techCodeFor_(e.id, n++); } while (codes[code]);
+    codes[code] = e.name; have[e.name] = code; fresh.push(e.name);
   });
-  props_().setProperty('TECH_CODES', JSON.stringify(codes));
-  console.log('Access codes:\n' + Object.keys(have).sort().map(n => `${n}: ${have[n]}`).join('\n'));
+  if (fresh.length) props_().setProperty('TECH_CODES', JSON.stringify(codes));
+  console.log(fresh.length ? 'New access codes:\n' + fresh.sort().map(n => `${n}: ${have[n]}`).join('\n') : 'Nobody new — every HCP employee already has a code here.');
 }
+/** Every HCP employee as { id, name }. */
+function techCodeEmployees_() {
+  const out = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = hcp_('get', `/employees?page=${page}&page_size=100`);
+    (r.employees || []).forEach(e => { const name = [e.first_name, e.last_name].filter(Boolean).join(' ').trim(); if (name && e.id) out.push({ id: String(e.id), name: name }); });
+    if (page >= (r.total_pages || 0)) break;
+  }
+  return out;
+}
+/** 8 digits, never starting with 0, worked out from the employee's HCP id and HCP_API_KEY. n > 0 only if that code is already someone else's. */
+function techCodeFor_(employeeId, n) {
+  const sig = Utilities.computeHmacSha256Signature('techcode:' + employeeId + (n ? ':' + n : ''), apiKey_());
+  let v = 0; for (let i = 0; i < 6; i++) v = v * 256 + (sig[i] & 255);
+  return String(10000000 + (v % 90000000));
+}
+/** Names only (no codes): which HCP employees have no access code in this project yet. Changes nothing. */
+function whoNeedsCodes() {
+  const have = {}, codes = techCodes_(); Object.keys(codes).forEach(c => { have[codes[c]] = 1; });
+  const need = techCodeEmployees_().filter(e => !have[e.name]).map(e => e.name).sort();
+  console.log(need.length ? 'No access code yet: ' + need.join(', ') : 'Every HCP employee has a code here.');
+}
+/** Prints every name and code in this project. */
+function listTechCodes() { const codes = techCodes_(); console.log('Access codes:\n' + Object.keys(codes).map(c => `${codes[c]}: ${c}`).sort().join('\n')); }
 
 /** Read-only: customers, employees, estimates and price book reachable? Creates nothing. */
 function verifyAccess() {
