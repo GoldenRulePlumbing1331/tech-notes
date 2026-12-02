@@ -6,6 +6,7 @@
  *     phone saved from its last successful init, and a "No signal" strip shows at the top.
  *   • GR.listen(): tap-to-talk (one phrase at a time, restarted while the button is on — Chrome on Android repeats
  *     words in continuous mode). Chrome's voice typing needs a connection; offline it says to use the keyboard mic.
+ *     The screen is kept awake while it listens (where the phone allows it).
  *   • GR.draft(): keeps what was dictated/typed on the phone until it's used, so nothing is lost without signal.
  *   • registers the service worker (sw.js) so every page opens offline after its first visit, and at once from the saved copy.
  * Load order on a page: config.js → gr-common.js → the page's own script. */
@@ -175,6 +176,24 @@ window.GR = (function () {
   /* ---------- speech ---------- */
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   var active = null;
+  /* Keep the screen on while the mic is listening, so the phone doesn't dim and lock mid-sentence. The phone drops the
+   * lock by itself whenever the page is hidden, so it's asked for again when the page comes back and is still listening.
+   * Not every phone allows it (older iPhones, battery saver): there the mic simply works as before. */
+  var wake = null, wakeAsking = false;
+  function wakeOn() {
+    if (wake || wakeAsking || !navigator.wakeLock || document.visibilityState !== "visible") return;
+    wakeAsking = true;
+    try {
+      navigator.wakeLock.request("screen").then(function (w) {
+        wakeAsking = false;
+        if (!active) { try { w.release(); } catch (e) {} return; }          // stopped listening while it was being granted
+        wake = w;
+        try { w.addEventListener("release", function () { if (wake === w) wake = null; }); } catch (e) {}
+      }).catch(function () { wakeAsking = false; });
+    } catch (e) { wakeAsking = false; }
+  }
+  function wakeOff() { var w = wake; wake = null; if (w) { try { var r = w.release(); if (r && r.catch) r.catch(function () {}); } catch (e) {} } }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && active) wakeOn(); });
   /** Stop listening; if cb is given, call it once the last phrase has been written in. */
   function stopAll(cb) {
     if (!active) { if (cb) cb(); return; }
@@ -217,12 +236,14 @@ window.GR = (function () {
       btn.classList.remove("rec");
       if (opts.label) opts.label(false);
       if (active === state) active = null;
+      if (!active) wakeOff();
       saveDrafts();
       var cbs = state.after; state.after = [];
       cbs.forEach(function (f) { f(); });
       if (opts.done) opts.done();
     }
     active = state;
+    wakeOn();
     btn.classList.add("rec");
     if (opts.label) opts.label(true);
     try { begin(); } catch (e) { finish(); }

@@ -234,6 +234,24 @@
   .addp .chk { display: flex; gap: 14px; align-items: center; font-size: 14px; margin-top: 8px; }
   .addp .chk label { display: flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600; }
   .addp .frow { margin-top: 10px; }
+  /* talk instead of type: private notes and line items (mic from gr-common.js; the screen stays on while it listens) */
+  .vbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; border-radius: 12px; padding: 12px; margin-top: 8px;
+          background: var(--brand); color: #fff; font: inherit; font-weight: 750; font-size: 15px; cursor: pointer; }
+  .vbtn svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+  .vbtn.rec { background: #c62828; animation: vpulse 1.2s infinite; }
+  @keyframes vpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(198, 40, 40, .5); } 50% { box-shadow: 0 0 0 8px rgba(198, 40, 40, 0); } }
+  @media (prefers-color-scheme: dark) { .vbtn { background: #2b4a73; } .vbtn.rec { background: #c62828; } }
+  .vbox { margin-top: 8px; }
+  .vbox textarea { margin-top: 0; min-height: 60px; }
+  .vprop { margin-top: 6px; }
+  .vprop .top { display: flex; gap: 10px; align-items: flex-start; }
+  .vprop .top input[type=checkbox] { width: 22px; height: 22px; margin: 1px 0 0; flex: none; }
+  .vprop .top .nm { flex: 1; min-width: 0; margin-bottom: 0; }
+  .vprop .top .nm small { display: block; font-weight: 500; color: var(--muted); font-size: 12.5px; }
+  .vprop .g { margin-top: 6px; }
+  .vprop.off { opacity: .55; }
+  .vprop .why { display: inline-block; font-size: 11px; font-weight: 750; padding: 1px 6px; border-radius: 5px; margin-left: 4px; vertical-align: 1px; background: var(--warn-bg); color: var(--warn-ink); }
+  .vprop .why.book { background: var(--ok-bg); color: var(--ok-ink); }
   /* photos already on the job in HCP */
   .jph { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 6px; -webkit-overflow-scrolling: touch; }
   .jph a { flex: 0 0 auto; width: 84px; height: 84px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); overflow: hidden; display: flex; align-items: center; justify-content: center; text-decoration: none; color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; padding: 0; }
@@ -344,7 +362,7 @@
   .mbar { display: flex; align-items: center; gap: 8px; }
   .mbar label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; font-size: 13px; color: var(--muted); font-weight: 650; white-space: nowrap; }
   .mbar select { flex: 1; min-width: 0; font: inherit; font-size: 15px; font-weight: 650; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; }
-  .mbar .chip { height: 36px; }
+  .mbar .chip { height: 36px; padding: 0 12px; }
   .mhead { display: flex; align-items: center; gap: 8px; padding: 14px 0 4px; }
   .mhead b { flex: 1; min-width: 0; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
   #mapSide .row { padding: 9px 0; }
@@ -363,6 +381,7 @@
                font: 800 11px/1 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; box-shadow: 0 1px 5px rgba(0, 0, 0, .45); }
   .mp.un > span { border-radius: 8px; background: #e69500; color: #1a1300; font-size: 12px; }
   .mp.dot > span { border-width: 1.5px; opacity: .9; }
+  .mp.stop > span { border-radius: 8px; font-size: 12px; }
   .mp.store > span { border-radius: 7px; background: #263238; font-size: 10px; letter-spacing: -.02em; }
   .mp.gps > span { background: #1a73e8; }
   .mp.shop > span { border-radius: 7px; background: var(--brand); color: var(--accent); font-size: 10px; }
@@ -1337,7 +1356,8 @@
   }
   function mapModel() {
     var cols = columns(), techs = cols.filter(function (c) { return c.id !== UN && isOn(c); });
-    var open = work(cols[0].items).filter(function (it) { return stateOf(it) !== "done"; });
+    var showUn = prefs.mapUn !== false;   // off: just the techs on the board and their stops
+    var open = showUn ? work(cols[0].items).filter(function (it) { return stateOf(it) !== "done"; }) : [];
     open.concat.apply(open, techs.map(function (c) { return work(c.items); })).forEach(function (it) { if (!ptOf(it)) geoWant(addrOf(it)); });
     var spots = techs.map(techSpot).filter(Boolean), org = mapOrigin(spots), byTime = (prefs.mapSort || "time") === "time";
     var far = function (o) { return o.d == null ? 1e9 : o.d; }, when = function (o) { return o.it.all_day ? 1e4 : o.it.smin; };
@@ -1345,7 +1365,10 @@
     jobs.sort(function (a, b) { return byTime ? (when(a) - when(b) || far(a) - far(b)) : (far(a) - far(b) || when(a) - when(b)); });
     var st = !prefs.mapStores ? [] : (window.GR_STORES || []).map(function (s) { var pt = cfgPt(s), df = distFrom(org, spots, pt); return { s: s, pt: pt, d: df.d, who: df.who, from: org.pt ? org.name : "" }; });
     st.sort(function (a, b) { return far(a) - far(b); });
-    return { cols: cols, techs: techs, spots: spots, org: org, jobs: jobs, stores: st, byTime: byTime };
+    var stops = [];
+    techs.forEach(function (c) { work(c.items).forEach(function (it) { if (stateOf(it) !== "done") stops.push({ it: it, c: c, pt: ptOf(it) }); }); });
+    stops.sort(function (a, b) { return when(a) - when(b); });
+    return { cols: cols, techs: techs, spots: spots, org: org, jobs: jobs, stores: st, byTime: byTime, showUn: showUn, stops: stops, one: techs.length === 1 };
   }
   function askGps() {
     S.gpsAsked = true;
@@ -1387,33 +1410,55 @@
     var want = prefs.mapFrom || ""; sel.value = want;
     if (!want || sel.value !== want || (want === "shop" && m.org.kind !== "shop")) sel.value = m.org.kind === "tech" ? m.org.id : m.org.kind;
     sel.onchange = function () { prefs.mapFrom = sel.value; savePrefs(); sel.blur(); if (sel.value === "gps" && !S.gps) askGps(); render(); };
-    lab.appendChild(sel); bar.appendChild(lab);
+    lab.appendChild(sel); bar.appendChild(lab); box.appendChild(bar);
+    bar = el("div", "mbar"); bar.style.marginTop = "8px";
+    var ub = el("button", "chip " + (m.showUn ? "on" : "off"), "Unassigned"); ub.type = "button"; ub.id = "mUn"; ub.setAttribute("aria-pressed", m.showUn ? "true" : "false");
+    ub.title = "Show or hide the unassigned jobs"; ub.onclick = function () { prefs.mapUn = !m.showUn; savePrefs(); MAP.fitFor = ""; render(); };
+    bar.appendChild(ub);
     var sb = el("button", "chip " + (prefs.mapStores ? "on" : "off"), "Stores"); sb.type = "button"; sb.id = "mStores"; sb.setAttribute("aria-pressed", prefs.mapStores ? "true" : "false");
     sb.title = "Show nearby home stores"; sb.onclick = function () { prefs.mapStores = !prefs.mapStores; savePrefs(); render(); };
     bar.appendChild(sb);
-    var fb = el("button", "small", "Fit"); fb.type = "button"; fb.title = "Zoom the map to everything"; fb.onclick = function () { MAP.fitFor = ""; render(); }; bar.appendChild(fb);
+    var fb = el("button", "chip", "Fit map"); fb.type = "button"; fb.title = "Zoom the map to everything"; fb.onclick = function () { MAP.fitFor = ""; render(); }; bar.appendChild(fb);
     box.appendChild(bar);
     if (prefs.mapFrom === "gps" && !S.gps) box.appendChild(el("div", "mnote", "Getting this phone's location…"));
 
-    var hd = el("div", "mhead"); hd.appendChild(el("b", null, "Unassigned " + (S.date === S.today ? "today" : dayLabel(S.date)) + " · " + m.jobs.length));
-    var seg = el("div", "seg"), bT = el("button", m.byTime ? "on" : null, "Arrival time"), bD = el("button", m.byTime ? null : "on", "Closest");
-    bT.type = bD.type = "button"; bT.id = "mByTime"; bD.id = "mByDist";
-    bT.onclick = function () { prefs.mapSort = "time"; savePrefs(); render(); }; bD.onclick = function () { prefs.mapSort = "dist"; savePrefs(); render(); };
-    seg.appendChild(bT); seg.appendChild(bD); hd.appendChild(seg); box.appendChild(hd);
-    if (!m.jobs.length) box.appendChild(el("div", "mnote", "No unassigned jobs on this day." + (unOpen() ? " " + unOpen() + " open on other days — see the end of the Unassigned list." : "")));
-    else box.appendChild(el("div", "mnote", (m.byTime ? "In order of arrival window; ties go to the nearer job." : "Nearest first, whatever the arrival window.") + " Miles are from " + m.org.name + "."));
-    m.jobs.forEach(function (j, i) {
-      var it = j.it, r = el("button", "row"); r.type = "button";
-      r.appendChild(el("div", "mnum" + (j.pt ? "" : " none"), String(i + 1)));
-      var tm = el("div", "tm", it.all_day ? "Anytime" : hm(it.smin)); if (!it.all_day) tm.appendChild(el("small", null, "to " + hm(it.emin))); r.appendChild(tm);
-      var bd = el("div", "bd"), nm = el("b", null, it.customer); if (it.kind === "estimate") nm.appendChild(el("span", "tag est", "EST")); bd.appendChild(nm);
-      bd.appendChild(el("span", null, it.title || "—")); if (it.address) bd.appendChild(el("span", null, it.address)); r.appendChild(bd);
-      var am = el("div", "am", j.pt ? mi(j.d) : "no pin"); if (j.who) am.appendChild(el("small", null, j.who)); r.appendChild(am);
-      r.onclick = function () { openSheet(it, m.cols[0]); };
-      box.appendChild(r);
-    });
-    var lost = m.jobs.filter(function (j) { return !j.pt; }).length;
-    if (lost) box.appendChild(el("div", "mnote", lost + (lost === 1 ? " job has" : " jobs have") + " no map pin — HCP sent no location and the address lookup hasn't found " + (lost === 1 ? "it" : "them") + " (yet)."));
+    if (m.showUn) {
+      var hd = el("div", "mhead"); hd.appendChild(el("b", null, "Unassigned " + (S.date === S.today ? "today" : dayLabel(S.date)) + " · " + m.jobs.length));
+      var seg = el("div", "seg"), bT = el("button", m.byTime ? "on" : null, "Arrival time"), bD = el("button", m.byTime ? null : "on", "Closest");
+      bT.type = bD.type = "button"; bT.id = "mByTime"; bD.id = "mByDist";
+      bT.onclick = function () { prefs.mapSort = "time"; savePrefs(); render(); }; bD.onclick = function () { prefs.mapSort = "dist"; savePrefs(); render(); };
+      seg.appendChild(bT); seg.appendChild(bD); hd.appendChild(seg); box.appendChild(hd);
+      if (!m.jobs.length) box.appendChild(el("div", "mnote", "No unassigned jobs on this day." + (unOpen() ? " " + unOpen() + " open on other days — see the end of the Unassigned list." : "")));
+      else box.appendChild(el("div", "mnote", (m.byTime ? "In order of arrival window; ties go to the nearer job." : "Nearest first, whatever the arrival window.") + " Miles are from " + m.org.name + "."));
+      m.jobs.forEach(function (j, i) {
+        var it = j.it, r = el("button", "row"); r.type = "button";
+        r.appendChild(el("div", "mnum" + (j.pt ? "" : " none"), String(i + 1)));
+        var tm = el("div", "tm", it.all_day ? "Anytime" : hm(it.smin)); if (!it.all_day) tm.appendChild(el("small", null, "to " + hm(it.emin))); r.appendChild(tm);
+        var bd = el("div", "bd"), nm = el("b", null, it.customer); if (it.kind === "estimate") nm.appendChild(el("span", "tag est", "EST")); bd.appendChild(nm);
+        bd.appendChild(el("span", null, it.title || "—")); if (it.address) bd.appendChild(el("span", null, it.address)); r.appendChild(bd);
+        var am = el("div", "am", j.pt ? mi(j.d) : "no pin"); if (j.who) am.appendChild(el("small", null, j.who)); r.appendChild(am);
+        r.onclick = function () { openSheet(it, m.cols[0]); };
+        box.appendChild(r);
+      });
+      var lost = m.jobs.filter(function (j) { return !j.pt; }).length;
+      if (lost) box.appendChild(el("div", "mnote", lost + (lost === 1 ? " job has" : " jobs have") + " no map pin — HCP sent no location and the address lookup hasn't found " + (lost === 1 ? "it" : "them") + " (yet)."));
+    } else {
+      var hs = el("div", "mhead"); hs.appendChild(el("b", null, (m.one ? m.techs[0].short + "'s open stops" : "Open stops") + " · " + m.stops.length)); box.appendChild(hs);
+      if (!m.techs.length) box.appendChild(el("div", "mnote", "No techs are switched on — pick who to show with the names at the top."));
+      else if (!m.stops.length) box.appendChild(el("div", "mnote", "Nothing left open " + (S.date === S.today ? "today" : "that day") + " for " + (m.one ? firstName(m.techs[0]) : "the techs shown") + "."));
+      else if (!mineOn()) box.appendChild(el("div", "mnote", "Unassigned jobs are hidden. Pick whose stops to show with the names at the top."));
+      m.stops.forEach(function (x, i) {
+        var it = x.it, r = el("button", "row"); r.type = "button";
+        var nb = el("div", "mnum" + (x.pt ? "" : " none"), m.one ? String(i + 1) : x.c.initials); if (x.pt) { nb.style.background = x.c.color; nb.style.color = "#fff"; } if (!m.one) nb.style.fontSize = "10px"; r.appendChild(nb);
+        var tm = el("div", "tm", it.all_day ? "Anytime" : hm(it.smin)); if (!it.all_day) tm.appendChild(el("small", null, "to " + hm(it.emin))); r.appendChild(tm);
+        var bd = el("div", "bd"), nm = el("b", null, it.customer), st = stateOf(it);
+        if (it.kind === "estimate") nm.appendChild(el("span", "tag est", "EST")); if (st === "omw") nm.appendChild(el("span", "tag omw", "On the way")); if (st === "work") nm.appendChild(el("span", "tag work", "Working"));
+        bd.appendChild(nm); bd.appendChild(el("span", null, it.title || "—")); if (it.address) bd.appendChild(el("span", null, it.address)); r.appendChild(bd);
+        r.appendChild(el("div", "am", x.pt ? (m.one ? "" : firstName(x.c)) : "no pin"));
+        r.onclick = function () { openSheet(it, x.c); };
+        box.appendChild(r);
+      });
+    }
 
     if (prefs.mapStores) {
       var sh = el("div", "mhead"); sh.appendChild(el("b", null, "Stores — nearest first")); box.appendChild(sh);
@@ -1427,7 +1472,7 @@
         box.appendChild(r);
       });
     }
-    box.appendChild(el("div", "capnote", "Straight-line miles, not drive time. A tech's pin is the job they're on or driving to, else the last one they finished, else their first stop — tap a tech's pin to measure from them. Small dots are their open stops."));
+    box.appendChild(el("div", "capnote", "Straight-line miles, not drive time. A tech's pin is the job they're on or driving to, else the last one they finished, else their first stop — tap a tech's pin to measure from them. " + (!m.showUn && m.one ? "Numbered pins are his open stops, in order." : "Small dots are their open stops.")));
     box.scrollTop = keep;
   }
   var MAP = { lib: 0, failAt: 0, map: null, layer: null, fitFor: "" };   // lib: 0 not asked for, 1 loading, 2 ready, -1 couldn't load
@@ -1468,11 +1513,11 @@
       if (tap) mk.on("click", tap);
       mk.addTo(MAP.layer);
     }
-    m.techs.forEach(function (c) {
-      work(c.items).forEach(function (it) {
-        var pt = ptOf(it); if (!pt || stateOf(it) === "done") return;
-        pts.push(pt); pin(pt, "", c.color, "dot", 12, c.short + " · " + it.customer + " · " + range(it), function () { openSheet(it, c); }, 0);
-      });
+    var numbered = !m.showUn && m.one;
+    m.stops.forEach(function (x, i) {
+      if (!x.pt) return;
+      pts.push(x.pt);
+      pin(x.pt, numbered ? String(i + 1) : "", x.c.color, numbered ? "stop" : "dot", numbered ? 24 : 12, x.c.short + " · " + x.it.customer + " · " + range(x.it), function () { openSheet(x.it, x.c); }, numbered ? 500 : 0);
     });
     var near = [];
     m.stores.forEach(function (o) { if (!o.pt) return; if (near.length < 3) near.push(o.pt); pin(o.pt, o.s.tag || "•", "", "store", 26, o.s.name, function () { openStore(o); }, 200); });
@@ -1487,7 +1532,7 @@
     });
     if (S.gps) { pin(S.gps, "", "", "gps" + (m.org.kind === "gps" ? " org" : ""), 16, "You", null, 900); if (m.org.kind === "gps") pts.push(S.gps); }
     // Frame everyone once per day shown (and again when the first pins arrive or Stores is switched); after that the map stays where it was put.
-    var key = S.date + "|" + (mineOn() ? 1 : 0) + "|" + (pts.length ? 1 : 0) + "|" + (prefs.mapStores ? near.length : 0);
+    var key = S.date + "|" + (mineOn() ? 1 : 0) + "|" + (pts.length ? 1 : 0) + "|" + (prefs.mapStores ? near.length : 0) + "|" + (m.showUn ? 1 : 0);
     if (MAP.fitFor !== key) {
       MAP.fitFor = key;
       var all = pts.concat(prefs.mapStores ? near : []);
@@ -1530,6 +1575,7 @@
   // ---------- field tools: buttons, notes, photos (saved on the phone, sent when signal returns) ----------
   var OB_STAMP = "grClockOutbox", OB_NOTE = "grBoardNotes", OB_LINE = "grBoardLines", CAT_K = "grBoardCatalog", TODAY_K = "grClockToday";   // stamps share the Job Clock page's outbox
   var EVL = { omw: "On my way", start: "Start", finish: "Finish" };
+  var MIC_SVG = '<svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>';
   S.ph = [];
   function rid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function readJ(k) { try { var v = JSON.parse(get(k) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
@@ -1604,7 +1650,7 @@
   function sendOne(it) {
     var x = it.x, base = { req_id: x.id, at: x.at, job_id: x.job_id || "", number: x.number };
     if (it.kind === "stamp") return clockPost(Object.assign(base, { action: "stamp", event: x.event }));
-    if (it.kind === "note") return clockPost(Object.assign(base, { action: "note", text: x.text }));
+    if (it.kind === "note") return clockPost(Object.assign(base, { action: "note", text: x.text, clean: x.clean ? 1 : 0 }), x.clean ? 45000 : 0);
     if (it.kind === "line") return clockPost(Object.assign(base, { action: "lineitem", name: x.name, description: x.description || "", quantity: x.qty, unit_price: x.price, unit_cost: x.cost || 0, kind: x.lkind || "labor", taxable: x.taxable !== false, service_item_id: x.uuid || "" }));
     return b64(x.blob).then(function (d) { return clockPost(Object.assign(base, { action: "photo", name: x.name, mime: x.mime || "image/jpeg", data: d }), 90000); });
   }
@@ -1653,14 +1699,26 @@
       row.appendChild(b);
     });
     box.appendChild(row);
-    box.appendChild(el("div", "ft", "Private note")); box.appendChild(el("div", "sub2", "Goes on the job in HCP for the office and techs. The customer never sees it."));
+    box.appendChild(el("div", "ft", "Private note")); box.appendChild(el("div", "sub2", "Goes on the job in HCP for the office and techs. The customer never sees it." + (GR.speech ? " A note you talk in is tidied up by AI on its way to the job." : "")));
     var ta = el("textarea"); ta.placeholder = "Add a private note to this job…"; ta.setAttribute("aria-label", "Private note"); ta.style.marginTop = "0"; box.appendChild(ta);
+    var spoke = false;   // this note was talked in (at least partly): the server tidies it up before it goes on the job
+    if (GR.speech) {
+      var vb = el("button", "vbtn"); vb.type = "button"; vb.id = "noteMic"; vb.innerHTML = MIC_SVG; var vl = el("span", null, "Talk the note"); vb.appendChild(vl);
+      GR.micFor(vb, ta, { label: function (on) { vl.textContent = on ? "Listening… tap to stop" : "Talk the note"; if (on) spoke = true; }, onError: function (t, k) { fmsg(t, k === "err" ? "err" : "wait"); } });
+      box.appendChild(vb);
+    }
     var fr = el("div", "frow");
     var nb = el("button", "btn", "Save private note"); nb.type = "button";
     nb.onclick = function () {
-      var t = ta.value.trim(); if (!t) return;
-      var l = readJ(OB_NOTE); l.push({ id: rid(), text: t, at: new Date().toISOString(), job_id: it.job_id || "", number: it.number, customer: it.customer || "", tries: 0 }); setList(OB_NOTE, l);
-      ta.value = ""; fmsg("📝 Private note saved. Sending…", "wait"); flushSoon();
+      if (nb.disabled) return;
+      nb.disabled = true;
+      var once = false, go = function () {   // still listening: stop the mic and wait for the last phrase before saving
+        if (once) return; once = true; nb.disabled = false;
+        var t = ta.value.trim(); if (!t) return;
+        var l = readJ(OB_NOTE); l.push({ id: rid(), text: t, clean: spoke, at: new Date().toISOString(), job_id: it.job_id || "", number: it.number, customer: it.customer || "", tries: 0 }); setList(OB_NOTE, l);
+        ta.value = ""; fmsg("📝 Private note saved. Sending…" + (spoke ? " AI tidies the wording on the way." : ""), "wait"); spoke = false; flushSoon();
+      };
+      GR.stopAll(go); setTimeout(go, 2500);
     };
     var pb = el("button", "btn", "📷 Add photos"); pb.type = "button";
     var fi = el("input"); fi.type = "file"; fi.accept = "image/*"; fi.multiple = true; fi.className = "hidden";
@@ -1787,6 +1845,7 @@
     var hits = el("div", "hits"), panel = null, more = el("div", "hits");
     box.appendChild(srch); box.appendChild(hits); box.appendChild(more);
     var cb = el("button", "hit custom"); cb.type = "button"; cb.appendChild(el("span", "nm", "＋ Custom line item (not in the price book)")); cb.onclick = function () { openPanel(null); }; box.appendChild(cb);
+    voiceLines(box, it, function () { renderLines(); });
     function closePanel() { if (panel && panel.parentNode) panel.parentNode.removeChild(panel); panel = null; }
     function openPanel(x) {
       closePanel();
@@ -1855,6 +1914,90 @@
     loadCatalog(false);
   }
 
+  // Say the line items ("replaced the hose bib and two half-inch shutoffs, plus an hour of labor"). The server (Claude
+  // Haiku) matches the words to the price book; nothing is added until the tech has looked the list over and tapped Add.
+  function voiceLines(box, it, added) {
+    var vb = el("button", "vbtn"); vb.type = "button"; vb.id = "lineMic"; vb.innerHTML = MIC_SVG; var vl = el("span", null, GR.speech ? "Say the line items" : "Describe the line items"); vb.appendChild(vl);
+    var area = el("div", "vbox hidden"), ta = el("textarea"); ta.id = "lineHeard"; ta.placeholder = GR.speech ? "What you say shows here. Fix anything before matching." : "Type what was done and used, or use the microphone key on your keyboard.";
+    ta.setAttribute("aria-label", "Line items, in your own words");
+    var fr = el("div", "frow"), go = el("button", "btn pri", "Match to the price book"), cancel = el("button", "btn", "Cancel"), out = el("div"), note = el("div", "fmsg hidden");
+    go.type = cancel.type = "button"; go.id = "lineMatch";
+    fr.appendChild(go); fr.appendChild(cancel); area.appendChild(ta); area.appendChild(fr); area.appendChild(note); area.appendChild(out);
+    box.appendChild(vb); box.appendChild(area);
+    function tell(text, kind) { note.textContent = text || ""; note.className = "fmsg " + (text ? kind || "wait" : "hidden"); }
+    function reset() { GR.stopAll(); ta.value = ""; out.innerHTML = ""; tell(""); show(area, false); vl.textContent = GR.speech ? "Say the line items" : "Describe the line items"; }
+    cancel.onclick = reset;
+    if (GR.speech) {
+      vb.onclick = function () {
+        show(area, true);
+        GR.listen(vb, {
+          base: function () { var v = ta.value.trim(); return v ? v + " " : ""; },
+          onText: function (base, fin, interim) { ta.value = (base + fin + interim).replace(/\s+/g, " ").trimStart(); },
+          label: function (on) { vl.textContent = on ? "Listening… tap to stop" : "Say more"; },
+          onError: function (t, k) { tell(t, k === "err" ? "err" : "wait"); }
+        });
+      };
+    } else vb.onclick = function () { show(area, true); ta.focus(); };
+
+    function propose(items) {
+      out.innerHTML = "";
+      var rows = items.map(function (x) {
+        var d = el("div", "addp vprop"), top = el("div", "top"), ck = el("input"); ck.type = "checkbox"; ck.checked = true; ck.setAttribute("aria-label", "Add " + x.name);
+        var nm = el("div", "nm"), nameIn = null;
+        if (x.book) { nm.appendChild(document.createTextNode(x.name)); nm.appendChild(el("span", "why book", "price book")); if (x.category) nm.appendChild(el("small", null, x.category)); }
+        else { nameIn = el("input"); nameIn.type = "text"; nameIn.value = x.name; nameIn.setAttribute("aria-label", "Name"); nm.appendChild(nameIn); nm.appendChild(el("small", null, "Custom line — not in the price book")); }
+        top.appendChild(ck); top.appendChild(nm); d.appendChild(top);
+        var g = el("div", "g");
+        var lq = el("label", null, "Quantity"), qIn = el("input"); qIn.type = "number"; qIn.min = "0.01"; qIn.step = "0.01"; qIn.inputMode = "decimal"; qIn.value = String(x.qty || 1); lq.appendChild(qIn); g.appendChild(lq);
+        var lp = el("label", null, "Price each ($)"), pIn = el("input"); pIn.type = "number"; pIn.min = "0"; pIn.step = "0.01"; pIn.inputMode = "decimal"; pIn.value = x.price ? (x.price / 100).toFixed(2) : ""; lp.appendChild(pIn); g.appendChild(lp);
+        d.appendChild(g);
+        var flag = !x.price ? "No price was said — enter one, or leave it at $0." : x.book && x.book_price != null && x.price !== x.book_price ? "You said " + dollars(x.price) + "; the price book has " + dollars(x.book_price) + "." : "";
+        if (x.heard || flag) d.appendChild(el("div", "sub2", (x.heard ? "Heard: “" + x.heard + "”" : "") + (x.heard && flag ? " · " : "") + flag));
+        ck.onchange = function () { d.classList.toggle("off", !ck.checked); count(); };
+        out.appendChild(d);
+        return { x: x, ck: ck, qIn: qIn, pIn: pIn, nameIn: nameIn };
+      });
+      var fr2 = el("div", "frow"), add = el("button", "btn pri", ""); add.type = "button"; add.id = "lineAddAll"; fr2.appendChild(add); out.appendChild(fr2);
+      function picked() { return rows.filter(function (r) { return r.ck.checked; }); }
+      function count() { var n = picked().length; add.textContent = n ? "Add " + n + (n === 1 ? " line" : " lines") + " to the job" : "Nothing ticked"; add.disabled = !n; }
+      count();
+      add.onclick = function () {
+        var l = readJ(OB_LINE), n = 0, bad = null;
+        picked().forEach(function (r) {
+          var name = (r.nameIn ? r.nameIn.value : r.x.name).trim(), qty = Math.round((parseFloat(r.qIn.value) || 0) * 100) / 100;
+          if (!name) { bad = bad || r.nameIn; return; } if (!(qty > 0)) { bad = bad || r.qIn; return; }
+          l.push({ id: rid(), at: new Date().toISOString(), job_id: it.job_id || "", number: it.number, customer: it.customer || "", name: name, description: r.x.book ? (r.x.description || "") : "",
+                   qty: qty, price: Math.round((parseFloat(r.pIn.value) || 0) * 100), cost: r.x.book ? (r.x.cost || 0) : 0, lkind: r.x.kind === "materials" ? "materials" : "labor", taxable: false, uuid: r.x.book ? (r.x.uuid || "") : "", tries: 0 });
+          n++;
+        });
+        if (bad) { bad.focus(); return; }          // nothing saved until every ticked line has a name and a quantity
+        setList(OB_LINE, l); reset(); added();
+        fmsg("🧾 " + n + (n === 1 ? " line" : " lines") + " saved. Sending…", "wait"); flushSoon();
+      };
+    }
+    go.onclick = function () {
+      if (go.disabled) return;
+      go.disabled = true;
+      var once = false, run = function () {          // still listening: stop the mic and wait for the last phrase
+        if (once) return; once = true;
+        var said = ta.value.trim();
+        if (!said) { go.disabled = false; tell(GR.speech ? "Tap the mic and say what was done and used." : "Describe what was done and used first.", "err"); return; }
+        out.innerHTML = ""; tell("Matching what you said to the price book…", "wait"); go.textContent = "Matching…";
+        clockPost({ action: "voice_lines", text: said, job_id: it.job_id || "", number: it.number }, 60000).then(function (r) {
+          go.disabled = false; go.textContent = "Match to the price book";
+          if (r && r.ok && (r.items || []).length) { tell("Look these over, fix anything, then add them. Nothing is on the job yet.", "wait"); propose(r.items); try { note.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {} }
+          else if (r && r.ok) tell("Couldn't pick any line items out of that. Say it another way, or use the search above.", "err");
+          else if (r && /Unknown action/.test(r.error || "")) tell("Spoken line items aren't switched on yet — the office needs to update the Job Clock script. Use the search or a custom line for now.", "err");
+          else tell("❌ " + ((r && r.error) || "Couldn't match that."), "err");
+        }).catch(function () {
+          go.disabled = false; go.textContent = "Match to the price book";
+          tell("📶 No signal — matching needs it. What you said is still here; tap Match when you're back in range, or add a custom line now.", "wait");
+        });
+      };
+      GR.stopAll(run); setTimeout(run, 2500);
+    };
+  }
+
   function openOutbox() {
     closeMenu();
     var sh = $("sheet"); sh.innerHTML = ""; sh.appendChild(el("div", "grab")); S.sheetRoom = false; S.sheetLoose = false; S.sheetIsUn = false; S.sheetOut = true;
@@ -1891,10 +2034,11 @@
     if (POP.closing) { POP.closing = false; return; }
     if (POP.open) { POP.open = false; closeSheet(); closeMenu(); }
   });
-  function closeSheet() { popDone(); show($("shade"), false); show($("sheet"), false); S.sheetIsUn = false; S.sheetOut = false; S.sheetRoom = false; S.sheetLoose = false; S.linesFor = ""; S.linesBox = null; }
+  function closeSheet() { GR.stopAll(); popDone(); show($("shade"), false); show($("sheet"), false); S.sheetIsUn = false; S.sheetOut = false; S.sheetRoom = false; S.sheetLoose = false; S.linesFor = ""; S.linesBox = null; }
   function kv(box, label, content) { var r = el("div", "kv"); r.appendChild(el("span", null, label)); var v = el("span"); if (typeof content === "string") v.textContent = content; else v.appendChild(content); r.appendChild(v); box.appendChild(r); }
   function link(href, text, blank) { var a = el("a", null, text); a.href = href; if (blank) { a.target = "_blank"; a.rel = "noopener"; } return a; }
   function openSheet(it, c, back, pick) {
+    GR.stopAll();
     var sh = $("sheet"); sh.innerHTML = ""; sh.appendChild(el("div", "grab")); S.sheetRoom = false; S.sheetLoose = false; S.sheetIsUn = false; S.sheetOut = false;
     var tm = S.data ? techMap() : {}, s = stateOf(it);
     sh.appendChild(el("h3", null, it.kind === "event" ? it.title : it.customer));
