@@ -46,15 +46,37 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   const srv = spawn("node", [path.join(__dirname, "serve.js"), ROOT, String(PORT)], { stdio: "ignore" });
   await new Promise(r => setTimeout(r, 600));
   const browser = await chromium.launch();
-  const geoAsked = [];
+  const geoAsked = [], applied = [], notes = [], lines = [], heardByServer = [];
+  let voiceOn = true;
   async function open(viewport) {
     const ctx = await browser.newContext({ viewport, serviceWorkers: "block", timezoneId: "America/New_York", deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     const errs = []; page.on("pageerror", e => errs.push(e.message)); page.on("dialog", d => d.accept());
     await page.clock.setFixedTime(new Date(T + "T10:30:00-05:00"));
+    // A stand-in microphone: says window.__say once, then listens in silence until it's stopped. And a stand-in screen lock.
+    await page.addInitScript(() => {
+      window.__say = ""; window.__wake = { req: 0, rel: 0 };
+      class FakeSR {
+        start() { const me = this; setTimeout(() => { if (me.stopped || !window.__say) return; const t = window.__say; window.__say = ""; const r = [{ transcript: t }]; r.isFinal = true; if (me.onresult) me.onresult({ results: [r] }); if (me.onend) me.onend(); }, 30); }
+        stop() { this.stopped = true; setTimeout(() => { if (this.onend) this.onend(); }, 10); }
+      }
+      window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;
+      try { Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: () => { window.__wake.req++; return Promise.resolve({ release() { window.__wake.rel++; return Promise.resolve(); }, addEventListener() {} }); } } }); } catch (e) {}
+    });
     await mock.install(page, path.join(ROOT, "config.js"), { online: true }, []);
     await page.route("https://script.google.com/**", async route => {       // registered later, so asked first
       let p = {}; try { p = JSON.parse(route.request().postData() || "{}"); } catch (e) {}
+      if (p.action === "unassigned") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, today: T, warnings: [], loaded_at: "10:30 AM", items: [
+        { group: "past", kind: "job", job_id: "job_49001", number: "49001", customer: "OldOpen", title: "Drain cleaning", address: "3 Past Rd, Exton", when: "Mon, Nov 30 · 1:00 PM–3:00 PM", date: "2026-11-30", employee_ids: [], amount: 0, status: "scheduled", url: "" },
+        { group: "upcoming", kind: "job", job_id: ITEMS[10].job_id, number: ITEMS[10].number, customer: "AdamsRay", title: "Leaking faucet", address: "14 Pine St, Phoenixville", when: "Today · 10:00 AM–12:00 PM", date: T, employee_ids: [], amount: 350, status: "scheduled", url: "" },
+        { group: "unscheduled", kind: "job", job_id: "job_49002", number: "49002", customer: "NoDateYet", title: "Water heater quote", address: "8 Later Ln, Malvern", when: "Not scheduled", date: "", created: "Nov 28", employee_ids: [], amount: 0, status: "needs scheduling", url: "" }] }) });
+      if (p.action === "note") { notes.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, message: "✅ Note added." }) }); }
+      if (p.action === "lineitem") { lines.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, message: "✅ Line added." }) }); }
+      if (p.action === "voice_lines" && voiceOn) { heardByServer.push(p.text); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, said: p.text, items: [
+        { book: true, uuid: "s1", name: "Hose Bib Replacement", category: "Outdoor", description: "Replace hose bib", cost: 4000, book_price: 32500, price: 32500, qty: 1, kind: "labor", heard: "replaced the hose bib" },
+        { book: true, uuid: "s2", name: "Shutoff Valve - 1/2in", category: "Valves", description: "", cost: 1500, book_price: 18500, price: 20000, qty: 2, kind: "labor", heard: "two half inch shutoffs at 200" },
+        { book: false, uuid: "", name: "Labor", category: "", description: "", cost: 0, book_price: null, price: 0, qty: 1, kind: "labor", heard: "an hour of labor" }] }) }); }
+      if (p.action === "apply") { applied.push(p); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }); }
       if (p.action === "day") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({}, DAY, { date: p.date || T })) });
       return route.fallback();
     });
@@ -82,6 +104,68 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   const texts = sel => page.locator(sel).allTextContents();
   ok("grid still the default view", await page.locator("#grid").isVisible() && !(await page.locator("#tl").isVisible()) && (await count("#grid .blk.job")) >= 10);
   ok("view buttons fit on one row with My jobs, totals on their own line", await page.evaluate(() => { const s = document.querySelector("#viewSeg").getBoundingClientRect(), m = document.querySelector("#mineSeg").getBoundingClientRect(), t = document.querySelector("#sum"); return Math.abs(s.top - m.top) < 4 && s.right <= window.innerWidth && t.scrollWidth <= t.clientWidth; }));
+
+  // ---------- Job details: talk a private note, say the line items; the screen stays on while listening ----------
+  await page.locator("#grid .blk.job", { hasText: "LeeBob" }).click(); await page.waitForTimeout(300);
+  ok("voice: the job sheet has a mic for the note and one for line items", (await count("#noteMic")) === 1 && (await count("#lineMic")) === 1);
+  await page.evaluate(() => { window.__say = "uh so the PRV was shot swapped it for a three quarter gate code 4412"; });
+  await page.click("#noteMic"); await page.waitForTimeout(250);
+  ok("voice note: what's said lands in the note box", /PRV was shot/.test(await page.locator('#sheet textarea[aria-label="Private note"]').inputValue()) && /Listening/.test(await page.locator("#noteMic").textContent()));
+  ok("screen: kept awake while listening", (await page.evaluate(() => window.__wake.req)) === 1 && (await page.evaluate(() => window.__wake.rel)) === 0);
+  await page.locator("#sheet .btn", { hasText: "Save private note" }).click(); await page.waitForTimeout(1500);
+  ok("voice note: saving stops the mic and sends it marked for the AI tidy-up", notes.length === 1 && Number(notes[0].clean) === 1 && /gate code 4412/.test(notes[0].text) && /Talk the note/.test(await page.locator("#noteMic").textContent()), JSON.stringify(notes).slice(0, 200));
+  ok("screen: released when listening stops", (await page.evaluate(() => window.__wake.rel)) === 1);
+  await page.locator('#sheet textarea[aria-label="Private note"]').fill("typed note, leave as is"); await page.locator("#sheet .btn", { hasText: "Save private note" }).click(); await page.waitForTimeout(1500);
+  ok("typed note: goes on as written (no tidy-up)", notes.length === 2 && !Number(notes[1].clean) && notes[1].text === "typed note, leave as is", JSON.stringify(notes[1] || {}).slice(0, 160));
+  await page.evaluate(() => { window.__say = "replaced the hose bib and two half inch shutoffs at 200 plus an hour of labor"; });
+  await page.click("#lineMic"); await page.waitForTimeout(250);
+  ok("voice lines: what's said shows for checking", /two half inch shutoffs/.test(await page.locator("#lineHeard").inputValue()));
+  await page.click("#lineMatch"); await page.waitForTimeout(900);
+  const props = await texts("#sheet .vprop .nm");
+  ok("voice lines: the matches are listed, nothing added yet", props.length === 3 && /Hose Bib Replacement.*price book/.test(props[0]) && /Custom line/.test(props[2]) && lines.length === 0 && /replaced the hose bib/.test(heardByServer[0] || ""), props.join(" | "));
+  const flags = await texts("#sheet .vprop .sub2");
+  ok("voice lines: a said price that differs from the book, and a missing price, are pointed out", /You said \$200\.00; the price book has \$185\.00/.test(flags[1]) && /No price was said/.test(flags[2]), flags.join(" | "));
+  await shot(page, "voice-lines-phone.png");
+  await page.locator("#sheet .vprop").nth(2).locator('input[type=number]').nth(1).fill("150");
+  await page.locator("#sheet .vprop").nth(0).locator('input[type=checkbox]').uncheck();
+  ok("voice lines: unticking drops a line from the count", /Add 2 lines to the job/.test(await page.locator("#lineAddAll").textContent()));
+  await page.click("#lineAddAll"); await page.waitForTimeout(2200);
+  ok("voice lines: the ticked lines go to the job, never taxable, price book ones linked", lines.length === 2 && lines[0].name === "Shutoff Valve - 1/2in" && lines[0].service_item_id === "s2" && lines[0].unit_price === 20000 && lines[0].quantity === 2 && lines[0].taxable === false
+    && lines[1].name === "Labor" && lines[1].unit_price === 15000 && !lines[1].service_item_id && lines[1].taxable === false, JSON.stringify(lines).slice(0, 400));
+  ok("voice lines: the box clears after adding", !(await page.locator("#lineHeard").isVisible()));
+  voiceOn = false;
+  await page.evaluate(() => { window.__say = "a hose bib"; }); await page.click("#lineMic"); await page.waitForTimeout(200); await page.click("#lineMatch"); await page.waitForTimeout(900);
+  ok("voice lines: before the script is updated it says so and keeps the search", /aren't switched on yet/.test(await page.locator("#sheet .vbox .fmsg").textContent()) && (await count("#sheet .vprop")) === 0);
+  voiceOn = true;
+  await shut(); await page.waitForTimeout(200);
+  ok("closing the sheet stops the mic", (await page.evaluate(() => window.__wake.rel)) >= 2 && (await page.evaluate(() => window.__wake.req)) === (await page.evaluate(() => window.__wake.rel)));
+
+  // ---------- Unassigned: this day only, and the best next job for a tech who calls in ----------
+  const unRows = async () => (await texts("#sheet > .row .bd b")).map(t => t.replace(/Best next|EST/g, "")).join(",");
+  ok("unassigned: the badge counts this day's jobs", (await page.locator("#unCount").textContent()) === "3", await page.locator("#unCount").textContent());
+  await page.click("#unBtn"); await page.waitForTimeout(250);
+  ok("unassigned: only this day's jobs, in arrival order", /Unassigned today/.test(await page.locator("#sheet h3").textContent()) && (await unRows()) === "AdamsRay,CruzEva,FordIke", await unRows());
+  ok("unassigned: other days are folded away", /Show \d+ unassigned on other days/.test(await page.locator("#unMore").textContent().catch(() => "")) && (await count("#sheet .ugrp")) === 0);
+  await page.selectOption("#unWho", "e2"); await page.waitForTimeout(250);
+  ok("next job: ranked for the tech picked (soonest he could be working)", (await unRows()) === "AdamsRay,CruzEva,FordIke" && (await count("#sheet .tag.work")) === 1 && /Sam is at DoeJohn\. Nothing else on his schedule/.test(await page.locator("#sheet .sub2").first().textContent()), (await unRows()) + " | " + (await texts("#sheet .nx")).join(" | "));
+  const nxSam = await texts("#sheet .nx"), drv = await texts("#sheet > .row .am");
+  ok("next job: says when he could start, or how long he'd wait", /^Can start ≈ 11:\d\da$/.test(nxSam[0]) && /window opens 12p \(.* wait\)$/.test(nxSam[1]) && /window opens 1p/.test(nxSam[2]), nxSam.join(" | "));
+  ok("next job: drive time and miles on each", drv.every(t => /^≈ \d+ min\d+(\.\d)? mi$/.test(t)), drv.join(" | "));
+  await page.selectOption("#unWho", "e3"); await page.waitForTimeout(250);   // Ed: driving to a 10–12, then his own 1p stop
+  const nxEd = await texts("#sheet .nx");
+  await shot(page, "next-job-phone.png");
+  ok("next job: jobs that run into his own next stop go last and say so", /Next on his own schedule: ParkTom at 1p/.test(await page.locator("#sheet .sub2").first().textContent()) && nxEd.filter(t => /runs into his 1p stop/.test(t)).length >= 1 && !/runs into/.test(nxEd[0]) === (nxEd.some(t => !/runs into/.test(t))), nxEd.join(" | "));
+  await page.selectOption("#unWho", "e9"); await page.waitForTimeout(1500);   // Donat: nothing scheduled → measured from the shop
+  ok("next job: a tech with no jobs is measured from the shop", /measured from the shop/.test(await page.locator("#sheet .sub2").first().textContent()) && (await texts("#sheet > .row .am")).every(t => /mi$/.test(t)), await page.locator("#sheet .sub2").first().textContent());
+  await page.selectOption("#unWho", "e2"); await page.waitForTimeout(250);
+  await page.locator("#sheet > .row").first().click(); await page.waitForTimeout(250);
+  ok("next job: the job's sheet offers Assign to that tech", (await page.locator("#assignPick").textContent().catch(() => "")) === "Assign to Sam Lee");
+  await page.click("#assignPick"); await page.waitForTimeout(500);
+  ok("next job: Assign sends the job to that tech", applied.length === 1 && JSON.stringify(applied[0].change.employee_ids) === '["e2"]' && /^job_/.test(applied[0].job_id), JSON.stringify(applied));
+  await page.click("#unBtn"); await page.waitForTimeout(250);
+  await page.click("#unMore"); await page.waitForTimeout(250);
+  ok("unassigned: other days open on request", (await count("#sheet .ugrp")) >= 1 && /Hide/.test(await page.locator("#unMore").textContent()));
+  await shut();
 
   await page.click("#vTime"); await page.waitForTimeout(300);
   const rows = await count("#tl .tln");
@@ -124,6 +208,16 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   ok("map: measure from one tech", d2.every(t => /^\d+(\.\d)? mi$/.test(t)) && /Miles are from Jay/.test(await page.locator("#mapSide").textContent()) && (await count("#map .mp.tech.org")) === 1, d2.join(" | "));
   await page.selectOption("#mFrom", "near"); await page.click("#mByTime"); await page.waitForTimeout(200);
   await shot(page, "map-phone.png");
+  await page.click("#mUn"); await page.waitForTimeout(300);
+  ok("map: Unassigned off hides those pins and lists the techs' open stops instead", (await count("#map .mp.un")) === 0 && (await count("#mByTime")) === 0 && /^Open stops · 8$/.test(await page.locator("#mapSide .mhead b").first().textContent()) && (await count("#map .mp.dot")) === 8, await page.locator("#mapSide .mhead b").first().textContent());
+  await page.click("#vMine"); await page.waitForTimeout(300);
+  ok("map: My jobs with Unassigned off is just that tech, stops numbered in order", (await count("#map .mp.tech")) === 1 && (await count("#map .mp.un")) === 0 && (await texts("#map .mp.stop")).join("") === "1" && /Dom R\.'s open stops · 1/.test(await page.locator("#mapSide .mhead b").first().textContent()) && (await texts("#mapSide .row .bd b")).join(",") === "LeeBob", (await texts("#map .mp.stop")).join("") + " | " + await page.locator("#mapSide .mhead b").first().textContent());
+  await shot(page, "map-mine-phone.png");
+  await page.click("#vAll"); await page.waitForTimeout(200);
+  await page.reload(); await page.waitForFunction(() => window.L && document.querySelectorAll("#map .mp.tech").length > 0, null, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(600);
+  ok("map: the Unassigned switch is remembered", (await count("#map .mp.un")) === 0 && (await page.locator("#mUn").getAttribute("aria-pressed")) === "false");
+  await page.click("#mUn"); await page.waitForTimeout(300);
+  ok("map: switching it back on brings the unassigned jobs back", (await texts("#map .mp.un")).sort().join("") === "123" && (await count("#mByTime")) === 1);
 
   await page.click("#mStores"); await page.waitForTimeout(6500);   // store addresses without a lat/lng are looked up, one a second
   const stores = await count("#mapSide .mnum.st");
