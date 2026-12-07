@@ -1,0 +1,208 @@
+/* Estimate script: write-up rules, material price book matching, saving with and without prices, pricing later.
+ * HCP, the AI reply and email are faked. Usage: node estimate-server.js <root> */
+const vm = require("vm"), fs = require("fs"), path = require("path");
+const ROOT = process.argv[2] || "..";
+
+const store = {}, cacheStore = {}, mail = [], calls = [], notes = [];
+let reply = "", aiCalls = [];
+const props = { getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { if (String(v).length > 9000) throw new Error("property too big"); store[k] = String(v); },
+  setProperties: o => Object.keys(o).forEach(k => props.setProperty(k, o[k])), deleteProperty: k => { delete store[k]; }, getProperties: () => Object.assign({}, store) };
+const cache = { get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { if (String(v).length > 100000) throw new Error("cache value too big"); cacheStore[k] = String(v); },
+  getAll: ks => { const o = {}; ks.forEach(k => { if (k in cacheStore) o[k] = cacheStore[k]; }); return o; }, putAll: o => Object.keys(o).forEach(k => cache.put(k, o[k])), remove: k => { delete cacheStore[k]; } };
+const lock = { tryLock: () => true, releaseLock() {} };
+const ctx = { console: { log() {}, warn() {} },
+  PropertiesService: { getScriptProperties: () => props }, CacheService: { getScriptCache: () => cache },
+  LockService: { getScriptLock: () => lock, getUserLock: () => lock },
+  Utilities: { formatDate: (d, tz, f) => /yyyy-MM-dd/.test(f) ? "2026-12-07" : "Mon Dec 7, 12:40 PM", parseDate: () => new Date(), sleep() {} },
+  Session: { getScriptTimeZone: () => "America/New_York" }, ContentService: {}, UrlFetchApp: {},
+  MailApp: { sendEmail: (to, subject, body) => { mail.push({ to, subject, body }); } } };
+vm.createContext(ctx);
+
+/* ---- fake HCP ---- */
+const CATS = { "": [{ uuid: "c1", name: "Valves" }, { uuid: "c2", name: "Pipe" }, { uuid: "c3", name: "Toilet Parts" }], c1: [{ uuid: "c11", name: "Stops" }] };
+const MATS = {
+  c1: [{ uuid: "m1", name: '3/4" Full Port Ball Valve Sweat', price: 3200, cost: 1400, unit_of_measure: "each", part_number: "100200" },
+       { uuid: "m2", name: '1/2" Full Port Ball Valve Sweat', price: 2400, cost: 1000, unit_of_measure: "each", part_number: "100201" }],
+  c11: [{ uuid: "m3", name: '1/2 x 3/8 Quarter Turn Angle Stop', price: 1850, cost: 760, unit_of_measure: "each", part_number: "555111" },
+        { uuid: "m4", name: '5/8 x 3/8 Quarter Turn Angle Stop', price: 1900, cost: 800, unit_of_measure: "each", part_number: "555112" }],
+  c2: [{ uuid: "m5", name: "1/2 PEX-A Pipe Red", price: 95, cost: 40, unit_of_measure: "ft", part_number: "777001" },
+       { uuid: "m8", name: "Navien NPE-240A2 Tankless", price: 200000, cost: 180000, unit_of_measure: "each", part_number: "999001" }],
+  c3: [{ uuid: "m6", name: "Wax Ring w/ Horn", price: 900, cost: 310, unit_of_measure: "each", part_number: "888001" },
+       { uuid: "m7", name: 'Toilet Supply Line 12" Braided', price: 1400, cost: 520, unit_of_measure: "each", part_number: "888002" }] };
+const EST = {};   // id → { id, estimate_number, customer, address, options: [{ id, name, lines: [...] }] }
+let seq = 0, bookReads = 0;
+function fakeHcp(method, p, body) {
+  calls.push({ method, path: p, body });
+  const [route, qs] = p.split("?"), q = {};
+  (qs || "").split("&").forEach(kv => { const [k, v] = kv.split("="); if (k) q[k] = decodeURIComponent(v || ""); });
+  let m;
+  if (route === "/api/price_book/material_categories") { bookReads++; return { data: CATS[q.parent_uuid || ""] || [], page: 1, page_size: 100, total_count: (CATS[q.parent_uuid || ""] || []).length }; }
+  if (route === "/api/price_book/materials") { bookReads++; return { data: MATS[q.material_category_uuid] || [], total_pages_count: 1 }; }
+  if (route === "/api/price_book/services") return { data: [{ uuid: "s1", name: "Toilet Installation (GR Supplied)", price: 62500, cost: 21000, category: { name: "Toilets" }, description: "" }], total_pages_count: 1 };
+  if (route === "/customers/c1") return { id: "c1", first_name: "John", last_name: "Doe", display_name: "DoeJohn", addresses: [{ id: "a1", street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }] };
+  if (route === "/customers") return { customers: [] };
+  if (route === "/employees") return { employees: [{ id: "e1", first_name: "Kyle", last_name: "Hunt" }], total_pages: 1 };
+  if (route === "/job_fields/job_types") return { job_types: [{ id: "jt1", name: "Toilet" }], total_pages: 1 };
+  if (route === "/jobs") return { jobs: [], total_pages: 0 };
+  const mkLines = list => list.map(li => Object.assign({ id: "li" + (++seq), kind: "labor", taxable: false }, li));
+  if (method === "post" && route === "/estimates") {
+    const id = "est_" + (++seq);
+    EST[id] = { id, estimate_number: String(2300 + seq), customer: { id: body.customer_id, first_name: "John", last_name: "Doe" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, note: body.note,
+                options: body.options.map(o => ({ id: "opt" + (++seq), name: o.name, lines: mkLines(o.line_items) })) };
+    return { id, estimate_number: EST[id].estimate_number, options: EST[id].options.map(o => ({ id: o.id, name: o.name })) };
+  }
+  if ((m = /^\/estimates\/([^/]+)$/.exec(route)) && method === "get") {
+    const e = EST[m[1]]; if (!e) throw new Error("HCP GET /estimates → 404: not found");
+    return { id: e.id, estimate_number: e.estimate_number, customer: e.customer, address: e.address, options: e.options.map(o => ({ id: o.id, name: o.name, approval_status: "awaiting response", total_amount: o.lines.reduce((s, l) => s + l.unit_price * l.quantity, 0) })) };
+  }
+  if ((m = /^\/estimates\/([^/]+)\/options$/.exec(route)) && method === "post") { const o = { id: "opt" + (++seq), name: body.name, lines: mkLines(body.line_items) }; EST[m[1]].options.push(o); return { id: o.id, name: o.name }; }
+  if ((m = /^\/estimates\/([^/]+)\/options\/([^/]+)\/notes$/.exec(route))) { notes.push({ est: m[1], opt: m[2], content: body.content }); return { id: "n" + (++seq) }; }
+  if ((m = /^\/estimates\/([^/]+)\/options\/([^/]+)\/line_items$/.exec(route))) return { line_items: EST[m[1]].options.filter(o => o.id === m[2])[0].lines.map(l => Object.assign({}, l)), page: 1, total_pages: 1 };
+  if ((m = /^\/estimates\/([^/]+)\/options\/([^/]+)\/line_items\/bulk_update$/.exec(route))) {
+    const o = EST[m[1]].options.filter(x => x.id === m[2])[0];
+    o.lines = body.line_items.map(li => Object.assign({}, li, { id: li.id || "li" + (++seq) }));   // like the jobs endpoint: a line left out is gone
+    return { line_items: o.lines };
+  }
+  throw new Error("fake HCP has no " + method + " " + route);
+}
+ctx.__hcp = fakeHcp;
+ctx.__ai = (system, user) => { aiCalls.push({ system, user }); return reply; };
+vm.runInContext(fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
+  "\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
+  "this.t = { esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_ };", ctx);
+const t = ctx.t;
+let pass = 0, fail = 0;
+const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
+const lastEst = () => EST[Object.keys(EST).pop()];
+store.TECH_CODES = JSON.stringify({ "12345678": "Kyle Hunt" });
+
+/* ---- wording rules ---- */
+ok("no dashes: sizes, ranges, compound words, spaced dash", t.esNoDash_("Install 1-1/4 inch full-port valve - tank-to-bowl, 30-40 feet — leak-free") === "Install 1 1/4 inch full port valve, tank to bowl, 30 to 40 feet, leak free", t.esNoDash_("Install 1-1/4 inch full-port valve - tank-to-bowl, 30-40 feet — leak-free"));
+ok("no dashes: a model number and a phone number are left alone", t.esNoDash_("Kohler K-3658 two-piece, call 610-701-3371") === "Kohler K-3658 two piece, call 610-701-3371", t.esNoDash_("Kohler K-3658 two-piece, call 610-701-3371"));
+ok("no dashes: bullets stripped from lines", t.esNoDash_("- Remove toilet\n• Set new toilet") === "Remove toilet\nSet new toilet");
+let w = t.esWriteup_({ title: "Toilet Installation (GR Supplied)", supply: "HO", description: "Install a homeowner-supplied toilet.", lines: ["1. Remove existing toilet", "- Set new toilet", "Test and cleanup"], condensed: "Install toilet.", conditions: "" }, 0);
+ok("title: the supply source comes from the supply field, not the text", w.title === "Toilet Installation" && t.esFullTitle_(w.title, w.supply) === "Toilet Installation (HO Supplied)", w.title);
+ok("HO supplied always carries the equipment disclaimer", /not responsible for equipment defects, missing components, or manufacturer warranty/.test(w.conditions));
+ok("lines: numbering and bullets removed, no dashes in the description", w.lines.join("|") === "Remove existing toilet|Set new toilet|Test and cleanup" && w.description === "Install a homeowner supplied toilet.");
+ok("labor only title", t.esFullTitle_("Gas line tracing", "LABOR") === "Gas line tracing (Labor Only)");
+ok("customer text = description, then lines, then conditions", t.esDescText_(w) === "Install a homeowner supplied toilet.\n\nRemove existing toilet\nSet new toilet\nTest and cleanup\n\n" + w.conditions);
+
+/* ---- material price book ---- */
+let rows = t.esMaterialRows_();
+ok("material book: every category walked, sub-categories too", rows.length === 8 && rows.some(r => r[0] === "m3" && r[6] === "Valves / Stops"), rows.length);
+const reads = bookReads; t.esMaterialRows_();
+ok("material book: kept, not read from HCP again", bookReads === reads);
+ok("material book: a copy is saved for when HCP can't be read", Number(store.ES_MAT_N) >= 1);
+let c = t.esMatSearch_("1/2 angle stop", rows);
+ok("match: 1/2 angle stop → the 1/2 stop first, wrong size not first", c.length && c[0].uuid === "m3", c.map(x => x.name));
+c = t.esMatSearch_("quarter turn angle stop 5/8", rows);
+ok("match: 'quarter turn' is not read as a 1/4 size", c.length && c[0].uuid === "m4", c.map(x => x.name));
+c = t.esMatSearch_("three quarter ball valve", rows);
+ok("match: spoken size → 3/4, strong match", c.length && c[0].uuid === "m1" && c[0].strong === true && c[0].price === 3200, c.map(x => x.name));
+ok("match: nothing like it in the book → no candidates", t.esMatSearch_("garbage disposal 1/2 hp", rows).length === 0);
+ok("match: a part number finds its row", t.esMatSearch_("888001", rows)[0].uuid === "m6");
+reply = '[{"k":0,"rows":[' + rows.findIndex(x => x[0] === "m7") + ']},{"k":1,"rows":[]}]';
+let mats = t.esMatCandidates_([{ said: "a supply", name: "braided faucet connector" }, { said: "disposal", name: "garbage disposal 1/2 hp" }, { said: "wax ring", name: "wax ring" }]);
+ok("AI pass only for what the word match couldn't place; nothing is chosen for the tech", aiCalls.length === 1 && /braided faucet connector/.test(aiCalls[0].user) && !/\twax ring/.test(aiCalls[0].user.split("<items>")[1]) && mats[0].candidates[0].uuid === "m7" && mats[1].candidates.length === 0 && mats[2].candidates[0].uuid === "m6" && !mats.some(m => m.uuid));
+
+/* ---- parse ---- */
+aiCalls = [];
+reply = JSON.stringify({ first_name: "John", last_name: "Doe", phone: "6105551212", street: "12 Main St", city: "West Chester", state: "PA", zip: "19380", job_type: "Toilet", private_notes: "Flange looked rough, may need a repair ring.",
+  options: [{ title: "Kohler Highline Toilet Installation (GR Supplied)", supply: "GR", description: "Golden Rule will remove the existing toilet and install a new Kohler Highline two-piece toilet. All connections are tested for leaks.",
+    lines: ["Remove and dispose of existing toilet", "Install new wax ring and closet bolts", "Set new Kohler Highline toilet", "Install new quarter turn angle stop and supply line", "Test and cleanup"],
+    condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "", materials: [{ said: "wax ring", name: "wax ring", qty: 1 }, { said: "angle stop", name: "1/2 quarter turn angle stop", qty: 1 }], hours: 2, techs: 1, service: "toilet installation", addons: ["Flange repair", "Angle stop replacement"] }] });
+let r = t.esParse_("john doe 12 main street toilet swap kohler highline we supply wax ring angle stop two hours", "new");
+let o = r.estimate.options[0];
+ok("parse: write-up in the Estimate Descriptions shape", o.title === "Kohler Highline Toilet Installation" && o.supply === "GR" && o.lines.length === 5 && !/-/.test(o.description) && o.condensed && o.addons.length === 2, o);
+ok("parse: named materials come back with book matches and no choice made", o.materials.length === 2 && o.materials[0].candidates[0].uuid === "m6" && o.materials[1].candidates[0].uuid === "m3" && !o.materials.some(m => m.uuid || m.price), o.materials);
+ok("parse: hours said, flat rate book offered, private note kept apart", o.hours === 2 && o.techs === 1 && o.services[0].uuid === "s1" && /Flange looked rough/.test(r.estimate.private_notes) && r.fields.last_name === "Doe");
+ok("parse: the rules and the no price instruction go to the model, words fenced off", /No hyphens or dashes anywhere/.test(aiCalls[0].system) && /Never mention a price/.test(aiCalls[0].system) && /<dictation>\njohn doe/.test(aiCalls[0].user));
+
+/* ---- save a write-up with no prices ---- */
+store.PRICING_ALERT_TO = "office@example.com";
+const optIn = extra => Object.assign({ title: o.title, supply: "GR", description: o.description, lines: o.lines, condensed: o.condensed, conditions: "", addons: o.addons,
+  materials: [{ said: "wax ring", name: "wax ring", qty: 1, uuid: "m6" }, { said: "angle stop", name: "1/2 quarter turn angle stop", qty: 2, uuid: "m3" }], labor: { mode: "hours", techs: 1, hours: 2 } }, extra || {});
+r = t.esCreate_({ req_id: "r1", customer_id: "c1", address_id: "a1", estimate: { priced: false, private_notes: "Flange looked rough.", options: [optIn()] } }, "Kyle Hunt");
+let e = lastEst(), L = e.options[0].lines;
+ok("write-up only: saved as a draft with the supply source in the title", r.ok && e.options[0].name === "Kohler Highline Toilet Installation (GR Supplied)" && L[0].name === e.options[0].name, r.error || e.options[0].name);
+ok("write-up only: one line for the job, no price", L.length === 1 && L[0].unit_price === 0 && L[0].unit_cost === 0 && L[0].quantity === 1, L);
+ok("write-up only: customer line holds the description and the action lines, nothing internal", /^Golden Rule will remove[\s\S]*\n\nRemove and dispose of existing toilet\n[\s\S]*Test and cleanup$/.test(L[0].description) && !/Flange|margin|cost|hour|\$/i.test(L[0].description), L[0].description);
+ok("write-up only: the estimate's private note says it needs pricing and holds the tech's note", /NEEDS PRICING/.test(e.note) && /Flange looked rough/.test(e.note));
+let n = notes.filter(x => x.est === e.id)[0];
+ok("write-up only: itemized materials and what was said go to the option's private note", n && /NEEDS PRICING: labor, 2 materials/.test(n.content) && /2 x 1\/2 x 3\/8 Quarter Turn Angle Stop \[555111\] \$18\.50 each \(cost \$7\.60\)/.test(n.content) && /1 tech x 2 hr/.test(n.content) && /Possible add ons/.test(n.content), n && n.content);
+let pend = t.esPending_();
+ok("write-up only: on the needs pricing list", pend.length === 1 && pend[0].id === e.id && pend[0].customer === "DoeJohn" && pend[0].options[0].needs.join() === "labor,2 materials", pend);
+ok("write-up only: the office is emailed, with no prices in it", mail.length === 1 && mail[0].to === "office@example.com" && /needs pricing: DoeJohn/.test(mail[0].subject) && /Kyle Hunt saved an estimate write-up/.test(mail[0].body) && /app\/estimates\/est_/.test(mail[0].body) && /Flange looked rough/.test(mail[0].body), mail[0]);
+ok("write-up only: the tech is told what happened", /write-up saved, no prices/.test(r.message) && /needs pricing list/.test(r.message) && /office was emailed/.test(r.message) && /Nothing was sent to the customer/.test(r.message), r.message);
+const before = Object.keys(EST).length; t.esCreate_({ req_id: "r1", customer_id: "c1", address_id: "a1", estimate: { priced: false, options: [optIn()] } }, "Kyle Hunt");
+ok("a repeated tap doesn't make a second estimate", Object.keys(EST).length === before);
+
+/* ---- price it later ---- */
+const waitingId = e.id;
+let d = t.esDraft_(waitingId);
+ok("price later: the draft comes back from HCP with what was said on site", d.options[0].lines.length === 1 && d.options[0].labor.hours === 2 && d.options[0].materials[1].uuid === "m3" && d.options[0].materials[1].candidates[0].price === 1850 && /app\/estimates/.test(d.url), d.options[0]);
+const wording = e.options[0].lines[0].description, lineIds = e.options[0].lines.map(l => l.id).join();
+calls.length = 0;
+r = t.esPriceIt_({ estimate_id: waitingId, private_notes: "Priced at the shop.", options: [{ id: d.options[0].id, labor: { mode: "hours", techs: 1, hours: 2 }, materials: [{ name: "wax ring", qty: 1, uuid: "m6" }, { name: "1/2 quarter turn angle stop", qty: 2, uuid: "m3", price: 1 }] }] }, "TJ Lasco");
+L = EST[waitingId].options[0].lines;
+const put = calls.filter(x => x.method === "put")[0];
+ok("price later: the customer line is ONE price for the job (labor + materials), quantity 1", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 2 * 15000 + 900 + 2 * 1850, r.error || L[0]);
+ok("price later: materials come from the book whatever the phone sent; cost is the loaded labor cost + book cost", L[0].unit_cost === 2 * 10000 + 310 + 2 * 760, L[0]);
+ok("price later: the same line sent back with its id, wording untouched, nothing added", put && put.body.line_items.length === 1 && put.body.line_items.every(li => li.id) && L.map(l => l.id).join() === lineIds && L[0].description === wording && !/Materials|Labor/.test(L.map(l => l.name).join()));
+ok("price later: off the list once fully priced, and no second email", t.esPending_().length === 0 && mail.length === 1 && r.done === true && /off the needs pricing list/.test(r.message), r.message);
+n = notes.filter(x => x.est === waitingId).slice(-2);
+ok("price later: margin and who priced it go to the private note", /Priced by TJ Lasco/.test(n[0].content) && /Price \$346\.00, cost \$218\.30, margin 36\.9%/.test(n[0].content) && /Note from TJ Lasco: Priced at the shop/.test(n[1].content), n.map(x => x.content));
+
+/* ---- save with prices now ---- */
+mail.length = 0;
+r = t.esCreate_({ req_id: "r2", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 2, hours: 3 } })] } }, "Kyle Hunt");
+e = lastEst(); L = e.options[0].lines;
+ok("priced now: one line at the job total (6 tech hours + materials), no hours or rate on it", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 6 * 15000 + 4600 && L[0].unit_cost === 6 * 10000 + 310 + 2 * 760 && /\$946\.00/.test(r.message), r.message);
+ok("priced now: not on the list, nobody emailed, note has no NEEDS PRICING", t.esPending_().length === 0 && mail.length === 0 && !/NEEDS PRICING/.test(e.note));
+r = t.esCreate_({ req_id: "r3", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ said: "wax ring", name: "wax ring", qty: 1, uuid: "m6" }, { said: "disposal", name: "garbage disposal 1/2 hp", qty: 1, uuid: "none" }] })] } }, "Kyle Hunt");
+e = lastEst(); L = e.options[0].lines; pend = t.esPending_();
+ok("priced now, one part not in the book: the rest is priced, the part is flagged, not guessed", r.ok && L.length === 1 && L[0].unit_price === 15000 + 900 && pend.length === 1 && pend[0].options[0].needs.join() === "1 material" && mail.length === 1 && /garbage disposal 1\/2 hp \(not in the price book\)/.test(mail[0].body) && /still needs 1 material/.test(r.message), [r.message, pend]);
+n = notes.filter(x => x.est === e.id)[0];
+ok("margin worked out from the book cost and the loaded labor cost", /Price \$159\.00, cost \$103\.10, margin 35\.2%\./.test(n.content), n.content);
+d = t.esDraft_(e.id);
+r = t.esPriceIt_({ estimate_id: e.id, options: [{ id: d.options[0].id, labor: { mode: "" }, materials: [{ name: "wax ring", qty: 1, uuid: "m6" }, { name: "garbage disposal 1/2 hp", qty: 1, uuid: "none", typed: 18900 }] }] }, "TJ Lasco");
+L = EST[e.id].options[0].lines;
+ok("price later, part typed by hand: added into the job price, labor priced earlier still counted, marked as typed", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 15000 + 900 + 18900 && t.esPending_().length === 0 && /PRICE TYPED BY TECH/.test(notes[notes.length - 1].content), [r.message || r.error, L]);
+
+/* ---- flat price, HO supplied, add to an existing estimate ---- */
+mail.length = 0;
+r = t.esCreate_({ req_id: "r4", customer_id: "c1", estimate_id: e.id, estimate: { priced: true, options: [{ title: "Kitchen Faucet Installation", supply: "HO", description: "Install the homeowner supplied kitchen faucet. Tested for leaks.", lines: ["Remove existing faucet", "Install new faucet", "Test and cleanup"], condensed: "Install HO faucet.", conditions: "", materials: [], labor: { mode: "flat", flat: 32500, cost: 0, service: "Faucet install" } }] } }, "Kyle Hunt");
+const added = EST[e.id].options[EST[e.id].options.length - 1];
+ok("add to an existing estimate: new option, one line, flat price", r.ok && EST[e.id].options.length === 2 && added.name === "Kitchen Faucet Installation (HO Supplied)" && added.lines.length === 1 && added.lines[0].unit_price === 32500 && added.lines[0].quantity === 1, r.message || r.error);
+ok("HO supplied option carries the disclaimer on the customer line", /Golden Rule is not responsible for equipment defects/.test(added.lines[0].description));
+
+r = t.esCreate_({ req_id: "r6", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ title: "Tankless Water Heater Replacement", labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ said: "navien", name: "Navien tankless", qty: 1, uuid: "m8" }] })] } }, "Kyle Hunt");
+n = notes.filter(x => x.est === lastEst().id)[0];
+ok("under the 30% floor is called out with the price that clears it", r.ok && /margin 11\.6% \(UNDER the 30% floor; \$2,715\.00 clears it\)/.test(n.content), n.content);
+
+/* ---- list housekeeping ---- */
+store.PRICING_ALERT_TO = "none";
+r = t.esCreate_({ req_id: "r5", customer_id: "c1", address_id: "a1", estimate: { priced: false, options: [optIn()] } }, "Kyle Hunt");
+ok("alerts turned off: saved anyway and the tech is told to tell the office", r.ok && mail.length === 0 && /No office email is set up/.test(r.message), r.message);
+const eid = lastEst().id;
+delete store.PRICING_ALERT_TO; mail.length = 0;
+r = t.esCreate_({ req_id: "r7", customer_id: "c1", address_id: "a1", estimate: { priced: false, options: [optIn()] } }, "Kyle Hunt");
+ok("no property set: the alert goes to Info@GoldenRulePH.com", r.ok && mail.length === 1 && mail[0].to === "Info@GoldenRulePH.com", mail[0] && mail[0].to);
+t.esDismiss_(lastEst().id, "test");
+ok("init carries the rates and the needs pricing list", (i => i.rates.labor_rate === 15000 && i.rates.labor_cost === 10000 && i.rates.floor === 0.3 && i.pending.length === 1)(t.esInit_("Kyle Hunt")));
+r = t.estimateAction_({ token: "12345678", action: "dismiss", estimate_id: eid });
+ok("priced in HCP instead: taken off the list, nothing changed in HCP", r.ok && r.pending.length === 0 && EST[eid].options[0].lines[0].unit_price === 0);
+store.NP_old = JSON.stringify({ id: "old", at: Date.now() - 90 * 86400000, options: [] });
+ok("a write-up left for more than 60 days drops off the list", t.esPending_().length === 0 && !("NP_old" in store));
+let threw = ""; try { t.esDraft_("nope"); } catch (x) { threw = x.message; }
+ok("pricing something that isn't on the list is refused", /isn’t on the needs pricing list/.test(threw));
+r = t.estimateAction_({ token: "bad", action: "pending" });
+ok("the access code is still checked", r.ok === false && /access code/.test(r.error));
+
+/* ---- rewrite ---- */
+reply = JSON.stringify({ title: "Toilet Replacement (HO Supplied)", supply: "HO", description: "Golden Rule will replace the toilet. Tested for leaks.", lines: ["Remove toilet", "Set toilet", "Test and cleanup"], condensed: "Replace toilet.", conditions: "" });
+w = t.esRewrite_({ title: "toilet swap", supply: "GR", description: "swap toilet", lines: "pull old\nset new", condensed: "", conditions: "" });
+ok("rewrite: wording polished, the tech's supply choice stands", w.title === "Toilet Replacement" && w.supply === "GR" && w.lines.length === 3 && !/not responsible/.test(w.conditions), w);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
