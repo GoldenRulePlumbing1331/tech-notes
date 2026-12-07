@@ -1898,3 +1898,51 @@ function testFillEmptyOption() {
   console.log((r.photo_option_id === slot.id ? 'PASS' : 'FAIL') + ' photos would go on that same option');
   console.log(`${madeHere ? 'This estimate was made through the API. ' : ''}Archive Estimate ${after.estimate_number || est.estimate_number} in HCP when you've looked at it.`);
 }
+
+/**
+ * Run from the editor. Finds out what the API can set on an estimate OPTION beyond its name and line items — HCP's
+ * "Edit option" box has Option name, Option description and an image, and the published spec lists none of them for
+ * writing. Makes ONE estimate on the dummy "Test Customer" (1319 Pottstown Pike), tries each way of sending a
+ * description and of renaming an option, and logs exactly what HCP kept. No office email, nothing sent. Archive it after.
+ */
+function probeOptionFields() {
+  const found = hcp_('get', '/customers?q=' + encodeURIComponent('Test Customer') + '&page_size=10').customers || [];
+  const cust = found.filter(c => /test/i.test([c.first_name, c.last_name, c.company].join(' ')) && (c.addresses || []).some(a => /1319 pottstown/i.test(a.street || '')))[0];
+  if (!cust) { console.log('❌ Couldn\'t find the dummy "Test Customer" at 1319 Pottstown Pike. Nothing was touched.'); return; }
+  const addr = cust.addresses.filter(a => /1319 pottstown/i.test(a.street || ''))[0];
+  const line = n => [{ name: 'API probe line ' + n, description: 'Line item description ' + n + '.', quantity: 1, unit_price: 100, unit_cost: 0 }];
+  const raw = (method, path, body) => {
+    const opts = { method: method, headers: { Authorization: 'Token ' + apiKey_(), Accept: 'application/json' }, muteHttpExceptions: true };
+    if (body) { opts.contentType = 'application/json'; opts.payload = JSON.stringify(body); }
+    const res = UrlFetchApp.fetch(ES.BASE + path, opts);
+    return { code: res.getResponseCode(), text: res.getContentText() };
+  };
+  const show = o => JSON.stringify(o, (k, v) => (k === 'notes' || k === 'attachments') ? undefined : v);
+  // 1. create: a message on the estimate, and every likely key on the option itself
+  const made = raw('post', '/estimates', { customer_id: cust.id, address_id: addr.id, message: 'PROBE-A estimate message',
+    options: [{ name: 'API probe option 1', description: 'PROBE-B option.description', option_description: 'PROBE-C option.option_description',
+                message_from_pro: 'PROBE-D option.message_from_pro', message: 'PROBE-E option.message', line_items: line(1) }] });
+  console.log('POST /estimates → ' + made.code);
+  if (made.code < 200 || made.code >= 300) { console.log(made.text.slice(0, 500)); return; }
+  const e = JSON.parse(made.text), o1 = (e.options || [])[0] || {};
+  console.log('Estimate ' + e.estimate_number + ' made. Keys on the estimate: ' + Object.keys(e).join(', '));
+  console.log('Option 1 as returned: ' + show(o1));
+  // 2. a second option, same keys
+  const add = raw('post', `/estimates/${e.id}/options`, { name: 'API probe option 2', description: 'PROBE-F option.description', option_description: 'PROBE-G option.option_description',
+    message_from_pro: 'PROBE-H option.message_from_pro', message: 'PROBE-I option.message', line_items: line(2) });
+  console.log('POST …/options → ' + add.code + ' ' + add.text.slice(0, 600));
+  let o2 = {}; try { o2 = JSON.parse(add.text); } catch (_) {}
+  // 3. is there any way to change an option after it exists (name / description)? Not in the spec; ask HCP directly.
+  [['put', `/estimates/${e.id}/options/${o1.id}`], ['patch', `/estimates/${e.id}/options/${o1.id}`], ['put', `/estimates/${e.id}`], ['patch', `/estimates/${e.id}`]].forEach(t => {
+    const body = /options\//.test(t[1]) ? { name: 'API probe option 1 RENAMED', description: 'PROBE-J', message_from_pro: 'PROBE-K' }
+                                        : { message: 'PROBE-L estimate message changed', options: [{ id: o1.id, name: 'API probe option 1 RENAMED VIA ESTIMATE', message_from_pro: 'PROBE-M' }] };
+    const r = raw(t[0], t[1], body);
+    console.log(`${t[0].toUpperCase()} ${t[1].replace(e.id, '{id}').replace(o1.id || 'x', '{option}')} → ${r.code} ${r.text.slice(0, 160).replace(/\s+/g, ' ')}`);
+  });
+  // 4. what HCP has now
+  const back = JSON.parse(raw('get', '/estimates/' + e.id).text);
+  (back.options || []).forEach((o, i) => console.log(`Read back option ${i + 1}: ` + show(o)));
+  const all = JSON.stringify(back);
+  console.log('PROBE texts HCP kept anywhere on the estimate: ' + ((all.match(/PROBE-[A-M]/g) || []).filter((x, i, a) => a.indexOf(x) === i).join(', ') || 'none'));
+  console.log(`Open Estimate ${back.estimate_number} in HCP → each option → pencil: is anything in "Option description"? Then archive it.`);
+}
