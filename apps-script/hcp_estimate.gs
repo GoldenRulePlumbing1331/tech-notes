@@ -1966,3 +1966,19 @@ function checkEstimateOptions() {
   });
   console.log('Treated as empty: ' + (esEmptyOptions_(est).map(o => `"${o.name}" ${o.id}`).join(', ') || 'none'));
 }
+
+/**
+ * Run from the editor. HCP's activity feed runs a note's lines together. This adds ONE note to the newest estimate on
+ * the dummy "Test Customer" with every kind of line break in it, so we can see in HCP which (if any) it keeps.
+ */
+function probeNoteBreaks() {
+  const found = hcp_('get', '/customers?q=' + encodeURIComponent('Test Customer') + '&page_size=10').customers || [];
+  const cust = found.filter(c => /test/i.test([c.first_name, c.last_name, c.company].join(' ')) && (c.addresses || []).some(a => /1319 pottstown/i.test(a.street || '')))[0];
+  if (!cust) { console.log('❌ No Test Customer. Nothing was touched.'); return; }
+  const est = (hcp_('get', `/estimates?customer_id=${encodeURIComponent(cust.id)}&page_size=5&sort_by=created_at&sort_direction=desc`).estimates || []).filter(e => e.customer && e.customer.id === cust.id && (e.options || []).length)[0];
+  if (!est) { console.log('❌ No estimate on Test Customer.'); return; }
+  const o = est.options[0];
+  const content = 'BREAKPROBE A1 newline\nA2 two newlines\n\nA3 crlf\r\nA4 cr\rA5 br<br>A6 br-slash<br/>A7 ls A8 ps A9 vt\u000bA10 nel\u0085A11 tab\tA12 p<p>A13</p>A14 literal \\n A15 em space A16 nbsp    x4 A17 bullet • A18 end';
+  const r = hcp_('post', `/estimates/${encodeURIComponent(est.id)}/options/${encodeURIComponent(o.id)}/notes`, { content: content });
+  console.log(`Note added to Estimate ${est.estimate_number}, option "${o.name}" (${o.id}). Stored as: ` + JSON.stringify(r.content || r).slice(0, 600));
+}
