@@ -181,10 +181,14 @@ n = notes.filter(x => x.est === lastEst().id)[0];
 ok("under the 30% floor is called out with the price that clears it", r.ok && /margin 11\.6% \(UNDER the 30% floor; \$2,715\.00 clears it\)/.test(n.content), n.content);
 
 /* ---- list housekeeping ---- */
-store.PRICING_ALERT_TO = "";
+store.PRICING_ALERT_TO = "none";
 r = t.esCreate_({ req_id: "r5", customer_id: "c1", address_id: "a1", estimate: { priced: false, options: [optIn()] } }, "Kyle Hunt");
-ok("no alert address: saved anyway and the tech is told to tell the office", r.ok && mail.length === 0 && /No office email is set up/.test(r.message), r.message);
+ok("alerts turned off: saved anyway and the tech is told to tell the office", r.ok && mail.length === 0 && /No office email is set up/.test(r.message), r.message);
 const eid = lastEst().id;
+delete store.PRICING_ALERT_TO; mail.length = 0;
+r = t.esCreate_({ req_id: "r7", customer_id: "c1", address_id: "a1", estimate: { priced: false, options: [optIn()] } }, "Kyle Hunt");
+ok("no property set: the alert goes to Info@GoldenRulePH.com", r.ok && mail.length === 1 && mail[0].to === "Info@GoldenRulePH.com", mail[0] && mail[0].to);
+t.esDismiss_(lastEst().id, "test");
 ok("init carries the rates and the needs pricing list", (i => i.rates.labor_rate === 15000 && i.rates.labor_cost === 10000 && i.rates.floor === 0.3 && i.pending.length === 1)(t.esInit_("Kyle Hunt")));
 r = t.estimateAction_({ token: "12345678", action: "dismiss", estimate_id: eid });
 ok("priced in HCP instead: taken off the list, nothing changed in HCP", r.ok && r.pending.length === 0 && EST[eid].options[0].lines[0].unit_price === 0);

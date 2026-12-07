@@ -22,7 +22,8 @@
  *       HCP_API_KEY       = <HCP key>
  *       ANTHROPIC_API_KEY = <Anthropic key>   (required for the write-ups; without it, fields must be typed)
  *       TECH_CODES        = paste from the New Job project so the same codes work here.
- *       PRICING_ALERT_TO  = who is emailed when a write-up needs a price (one address, or several with commas).
+ *       PRICING_ALERT_TO  = optional: who is emailed when a write-up needs a price. Info@GoldenRulePH.com unless set
+ *                           (one address, or several with commas; "none" turns the email off).
  *       ESTIMATE_STYLE    = optional: extra wording rules, one per line, on top of ES_RULES_ below.
  *       LABOR_RATE / LABOR_COST / MARGIN_FLOOR = optional: 150 / 100 / 30 unless set (dollars, dollars, percent).
  *       BUSINESS_UNITS    = optional: comma-separated Business Unit names to offer, in order.
@@ -75,6 +76,7 @@ const ES = {
   LABOR_COST: 100,      // dollars it costs per tech-hour, fully loaded
   MARGIN_FLOOR: 30,     // percent; the page shows the price that clears it
   PENDING_DAYS: 60,     // a write-up stays on the needs pricing list this long
+  ALERT_TO: 'Info@GoldenRulePH.com',   // who is emailed when a write-up needs a price (reaches all office staff). Script property PRICING_ALERT_TO overrides it; "none" turns the email off.
 };
 
 /* ───────────── web app ───────────── */
@@ -904,9 +906,16 @@ function esPending_() {
   return out.sort((a, b) => b.at - a.at);
 }
 
+/** Who gets the "needs pricing" email: the PRICING_ALERT_TO script property when set, otherwise ES.ALERT_TO. "" = nobody. */
+function esAlertTo_() {
+  const set = String(props_().getProperty('PRICING_ALERT_TO') || '').trim();
+  const to = set || ES.ALERT_TO;
+  return /^(none|off|no)$/i.test(to) ? '' : to;
+}
+
 /** Emails the office that a write-up is waiting on a price. Returns what happened, for the tech's screen. */
 function esAlert_(entry, who, note) {
-  const to = String(props_().getProperty('PRICING_ALERT_TO') || '').trim();
+  const to = esAlertTo_();
   if (!to) return 'none';
   const lines = [`${who} saved an estimate write-up from the Estimate page. Nothing was sent to the customer.`, '',
     'Customer: ' + entry.customer, 'Address: ' + (entry.address || '(none)'),
@@ -1626,7 +1635,7 @@ function verifyAccess() {
   if (mats.length) ['1/2 angle stop', 'wax ring', '3/4 ball valve'].forEach(q => { const c = esMatSearch_(q, mats); console.log(`   "${q}" → ` + (c.length ? c.map(x => `${x.name} $${(x.price / 100).toFixed(2)}`).join(' | ') : 'no word match (the AI pass gets a try on the page)')); });
   const rates = esRates_();
   console.log(`Rates: labor $${rates.labor_rate / 100}/hr billed, $${rates.labor_cost / 100}/hr cost, margin floor ${Math.round(rates.floor * 100)}%.`);
-  console.log(props_().getProperty('PRICING_ALERT_TO') ? '✅ PRICING_ALERT_TO is set: ' + props_().getProperty('PRICING_ALERT_TO') : '⚠️ PRICING_ALERT_TO is not set — nobody is emailed when a write-up needs a price.');
+  console.log(esAlertTo_() ? '✅ "Needs pricing" emails go to ' + esAlertTo_() : '⚠️ "Needs pricing" emails are turned off (PRICING_ALERT_TO = none).');
   console.log(`Needs pricing list: ${esPending_().length} estimate(s) waiting.`);
   const jf = esJobFields_(true);
   console.log(`Job Types: ${jf.job_types.length}, Business Units: ${jf.business_units.length}`);
@@ -1643,8 +1652,8 @@ function testParse() {
 
 /** Sends a test email to PRICING_ALERT_TO. Run it once from the editor so Google asks for the permission to send mail. */
 function testPricingAlert() {
-  const to = String(props_().getProperty('PRICING_ALERT_TO') || '').trim();
-  if (!to) { console.log('Set the PRICING_ALERT_TO script property first.'); return; }
+  const to = esAlertTo_();
+  if (!to) { console.log('The "needs pricing" email is turned off (PRICING_ALERT_TO = none).'); return; }
   MailApp.sendEmail(to, 'Estimate pricing alerts are set up', 'This is a test from the Golden Rule Estimate page. When a tech saves a write-up with no price, an email like this one lists the customer, the estimate number and what needs a price.', { name: 'Golden Rule Estimates' });
   console.log('✅ Test email sent to ' + to);
 }
@@ -1660,13 +1669,13 @@ function testWriteupThenPrice() {
   if (!cust) { console.log('❌ Couldn\'t find the dummy "Test Customer" at 1319 Pottstown Pike. Nothing was created.'); return; }
   const addr = cust.addresses.filter(a => /1319 pottstown/i.test(a.street || ''))[0];
   const was = props_().getProperty('PRICING_ALERT_TO');
-  if (was) props_().deleteProperty('PRICING_ALERT_TO');          // no office email for a test
+  props_().setProperty('PRICING_ALERT_TO', 'none');              // no office email for a test
   let made;
   try {
     made = esCreateLocked_({ customer_id: cust.id, address_id: addr.id, estimate: { priced: false, private_notes: 'API test: safe to archive.',
       options: [{ title: 'API test write up', supply: 'GR', description: 'Test of saving a write up with no prices. Tested for leaks.', lines: ['Remove existing fixture', 'Install new fixture', 'Test and cleanup'],
                   condensed: 'Test write up.', conditions: '', materials: [{ said: 'test part', name: 'test part', qty: 2, uuid: 'none' }] }] } }, 'API test');
-  } finally { if (was) props_().setProperty('PRICING_ALERT_TO', was); }
+  } finally { if (was) props_().setProperty('PRICING_ALERT_TO', was); else props_().deleteProperty('PRICING_ALERT_TO'); }
   if (!made.ok) { console.log('❌ Create failed: ' + made.error); return; }
   console.log('✅ Write-up saved with no prices: Estimate ' + made.estimate_number);
   const d1 = esDraft_(made.estimate_id), o = d1.options[0];

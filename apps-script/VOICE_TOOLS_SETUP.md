@@ -526,7 +526,8 @@ each material and its book price, cost, margin — is in the option's private no
 - The API can't delete an estimate: test ones are archived by hand.
 
 **To put it live** (HCP Estimate project, no new project and no new URL)
-1. Paste the new `hcp_estimate.gs`. Add script property `PRICING_ALERT_TO` (who gets the "needs pricing" email).
+1. Paste the new `hcp_estimate.gs`. The "needs pricing" email goes to Info@GoldenRulePH.com (all office staff) unless
+   the script property `PRICING_ALERT_TO` names someone else; `none` turns it off.
 2. Run `verifyAccess()` — now also reads the material price book and prints a few sample matches.
 3. Run `testPricingAlert()` once — Google asks for permission to send email (new for this project), then a test email
    arrives.
