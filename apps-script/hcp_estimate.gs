@@ -1978,7 +1978,8 @@ function probeNoteBreaks() {
   const est = (hcp_('get', `/estimates?customer_id=${encodeURIComponent(cust.id)}&page_size=5&sort_by=created_at&sort_direction=desc`).estimates || []).filter(e => e.customer && e.customer.id === cust.id && (e.options || []).length)[0];
   if (!est) { console.log('❌ No estimate on Test Customer.'); return; }
   const o = est.options[0];
-  const content = 'BREAKPROBE A1 newline\nA2 two newlines\n\nA3 crlf\r\nA4 cr\rA5 br<br>A6 br-slash<br/>A7 ls A8 ps A9 vt\u000bA10 nel\u0085A11 tab\tA12 p<p>A13</p>A14 literal \\n A15 em space A16 nbsp    x4 A17 bullet • A18 end';
+  const C = String.fromCharCode;
+  const content = 'BREAKPROBE A1 newline\nA2 two newlines\n\nA3 crlf\r\nA4 cr\rA5 br<br>A6 br-slash<br/>A7 ls' + C(0x2028) + 'A8 ps' + C(0x2029) + 'A9 vt' + C(11) + 'A10 nel' + C(0x85) + 'A11 tab\tA12 p<p>A13</p>A14 em' + C(0x2003) + 'space A15 nbsp' + C(160) + C(160) + C(160) + C(160) + 'x4 A16 bullet ' + C(0x2022) + ' A17 end';
   const r = hcp_('post', `/estimates/${encodeURIComponent(est.id)}/options/${encodeURIComponent(o.id)}/notes`, { content: content });
   console.log(`Note added to Estimate ${est.estimate_number}, option "${o.name}" (${o.id}). Stored as: ` + JSON.stringify(r.content || r).slice(0, 600));
 }
