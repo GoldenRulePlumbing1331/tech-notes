@@ -136,10 +136,10 @@ const handlers = {
                       options: [{ name: "Hose Bib Replacement (GR Supplied)", total: 0, approval: "awaiting response" }] };
     switch (p.action) {
       case "init": return { ok: true, who: "Kyle Hunt", me: "e1", employees: EMPS, today: TODAY, job_types: [{ id: "t1", name: "Service" }], business_units: [{ id: "b1", name: "Plumbing" }], usual_unit: { t1: "b1" }, price_book: true,
-                            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: estimateState.priced ? [] : [PEND] };
+                            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: estimateState.priced ? [] : [PEND], photos: true };
       case "warm": return { ok: true, materials: 450 };
       case "parse": return Object.assign(p.mode === "estimate" ? (p.estimate_number === "2301" ? { estimate_hit: EST_HIT } : { estimate_miss: p.estimate_number }) : {}, { ok: true, fields: p.mode === "estimate" ? {} : { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, matches: [],
-        estimate: { message: "", private_notes: "Flange looked rough.", ai: true, options: [{ title: "Kohler Highline Toilet Installation", supply: "GR",
+        estimate: { message: "", private_notes: "Flange looked rough." + ((p.photos || []).length ? "\nFrom the photos: Kohler K-3658" : ""), ai: true, photos_sent: (p.photos || []).length, photos_read: (p.photos || []).length > 0 && !/unreadable/.test(p.text), options: [{ title: "Kohler Highline Toilet Installation", supply: "GR",
           description: "Golden Rule will remove the existing toilet and install a new Kohler Highline toilet. All connections are tested for leaks.",
           lines: ["Remove and dispose of existing toilet", "Install new wax ring and closet bolts", "Set new Kohler Highline toilet", "Test and cleanup"], condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "",
           addons: ["Flange repair", "Angle stop replacement"], hours: 2, techs: 1, services: [{ uuid: "s1", name: "Toilet Installation (GR Supplied)", price: 62500, cost: 21000 }],
@@ -150,7 +150,8 @@ const handlers = {
       case "price": return { ok: true, candidates: [] };
       case "material": return { ok: true, candidates: /stop/.test(p.q) ? [STOP] : [] };
       case "rewrite": return { ok: true, option: Object.assign({}, p.option, { description: "Polished. " + p.option.description }) };
-      case "create": return { ok: true, message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $327.50 so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: [PEND] };
+      case "photo": return p.estimate_id === "est_9" && p.option_id === "o9" && p.data ? { ok: true, name: "est2302_" + p.n + ".jpg" } : { ok: false, error: "bad photo" };
+      case "create": return { ok: true, estimate_id: "est_9", photo_option_id: "o9", estimate_number: "2302", message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $327.50 so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: [PEND] };
       case "pending": return { ok: true, pending: [PEND] };
       case "draft": return { ok: true, id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", when: "Mon Dec 7, 9:10 AM", note: "Check the shutoff inside.", url: "https://pro.housecallpro.com/app/estimates/est_7",
         options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", supply: "GR", total: 0, needs: ["labor", "1 material"], labor: { mode: "hours", techs: 1, hours: 1.5 },

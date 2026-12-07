@@ -48,6 +48,17 @@
   .wording { white-space: pre-wrap; font-size: 14px; background: var(--soft); border-radius: 10px; padding: 10px; margin-top: 6px; }
   .micsm { flex: none; width: 52px; border-radius: 10px; border: 0; background: var(--brand); color: #fff; cursor: pointer; font-size: 20px; }
   .micsm.rec { background: var(--rec); }
+  .phs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 4px; }
+  .ph { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--soft); border: 1px solid var(--line); }
+  .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ph button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+  /* in-page camera (same as New Job): the browser never leaves the screen, so a low-memory phone can't drop the page */
+  .cam { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; flex-direction: column; }
+  .cam.hidden { display: none; }
+  .cam video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
+  .cam .bar { display: flex; gap: 12px; justify-content: center; align-items: center; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
+  .cam .bar .btn { flex: 1; max-width: 220px; margin: 0; }
+  .cam .count { color: #fff; font-weight: 700; min-width: 60px; text-align: center; }
   .need { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
   .need b { display: block; }
   .need span { display: block; font-size: 14px; color: var(--muted); }
@@ -111,6 +122,17 @@
   </button>
   <div class="hint" id="modeHint"></div>
   <textarea id="heard" placeholder="Who the customer is, the work, who supplies the material, and the materials by name. “Option one… option two…” for more than one way to do it. You can fix the text before drafting."></textarea>
+  <!-- photos: read for brand / model / size when it's written up, then attached to the estimate in HCP -->
+  <div class="hidden" id="phSection" style="margin-top:12px">
+    <label>Photos (optional)</label>
+    <div class="phs" id="phList"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="phCam" type="button" style="margin:0">📷 Take photos</button>
+      <button class="btn" id="phPick" type="button" style="margin:0">🖼️ From gallery</button>
+    </div>
+    <input type="file" id="phFile" accept="image/*" multiple hidden>
+    <div class="hint" id="phHint"></div>
+  </div>
   <button class="btn" id="lookup">Write it up</button>
   <div class="status" id="talkMsg"></div>
 </div>
@@ -204,9 +226,20 @@
 
   <button class="btn" id="submit">Save write-up to HCP</button>
   <div class="status" id="submitMsg"></div>
+  <div class="status" id="phMsg"></div>
+  <button class="btn hidden" id="phRetry" type="button">Try the photos again</button>
   <button class="btn hidden" id="again">Start another estimate</button>
 </div>
 
+</div>
+
+<div class="cam hidden" id="cam">
+  <video id="camVid" playsinline autoplay muted></video>
+  <div class="bar">
+    <button class="btn" id="camDone" type="button">Done</button>
+    <span class="count" id="camCount"></span>
+    <button class="btn" id="camSnap" type="button">📸 Snap</button>
+  </div>
 </div>
 
 <footer><a href="#" id="forget">Not you? Change code</a></footer>
@@ -221,7 +254,8 @@
   function recent(text) { GR.recent("Estimate", text); }
 
   var S = { mode: "auto", fields: null, est: null, cust: null, isNew: false, addr: "", me: "", today: "", usualUnit: {}, pb: true, reqId: "", target: "new", targetLabel: "",
-            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: [], priced: false, modeChosen: false, warmed: false };
+            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: [], priced: false, modeChosen: false, warmed: false,
+            photos: [], photoOk: false, uploading: false, unsent: null };
   var P = { id: "", draft: null, busy: false };   // the write-up being priced from the Needs pricing list
 
   // ---------- server ----------
@@ -241,6 +275,7 @@
       fillSelect("jType", r.job_types); fillSelect("jUnit", r.business_units);
       if (S.today) $("vDate").min = S.today;
       if (r.rates && r.rates.labor_rate) S.rates = r.rates;
+      S.photoOk = r.photos === true; show($("phSection"), S.photoOk); renderPhotos();
       if (!P.id) renderNeeds(r.pending || []);
       // The material price book is read behind the page so the first write-up doesn't wait on it.
       if (!S.warmed && !meta.offline && !meta.cached) { S.warmed = true; api("warm", {}, { timeout: 240000 }); }
@@ -287,13 +322,18 @@
     if (S.mode === "estimate" && !num) { $("estNum").classList.add("missing"); say("talkMsg", "Type the estimate number first.", "err"); $("estNum").focus(); return; }
     $("estNum").classList.remove("missing");
     busy = true; $("lookup").disabled = true;
-    say("talkMsg", "Writing it up, matching the materials to the price book and looking up the " + (num ? "estimate" : "customer") + "… (15–30 seconds)", "busy");
+    var reading = S.photos.slice(0, READ_PHOTOS);
+    say("talkMsg", (reading.length ? "Reading the photo" + (reading.length > 1 ? "s" : "") + ", writing" : "Writing") + " it up, matching the materials to the price book and looking up the " + (num ? "estimate" : "customer") + "… (" + (reading.length ? "20–40" : "15–30") + " seconds)", "busy");
     show($("matchCard"), false); show($("confirmCard"), false);
-    api("parse", { text: text, mode: S.mode, estimate_number: num }, { timeout: 150000 }).then(function (r) {
+    // The photos go along as small copies (1024 px) so the write-up can use what's on a label; the full ones are attached after saving.
+    Promise.all(reading.map(function (p) { return smallCopy(p.blob).then(b64).then(function (d) { return { mime: "image/jpeg", data: d }; }, function () { return null; }); })).then(function (pics) {
+      return api("parse", { text: text, mode: S.mode, estimate_number: num, photos: pics.filter(Boolean) }, { timeout: 180000 });
+    }).then(function (r) {
       busy = false; $("lookup").disabled = false;
       if (!r.ok) { say("talkMsg", "❌ " + r.error, "err"); return; }
       S.fields = r.fields || {}; S.est = r.estimate || { options: [] };
       fillEstimate(S.est);
+      if (reading.length && S.est.photos_read === false) say("pbMsg", "The photo" + (reading.length > 1 ? "s" : "") + " couldn’t be read this time, so the write-up is from what you said. " + (reading.length > 1 ? "They are" : "It is") + " still attached when you save.", "warn");
       if (r.estimate_hit) { say("talkMsg", ""); $("matchList").innerHTML = ""; useEstimate(r.estimate_hit); return; }
       if (r.estimate_miss) {
         say("talkMsg", "No estimate #" + r.estimate_miss + " found in HCP. Check the number, or look the customer up below.", "warn");
@@ -755,7 +795,13 @@
     var b = $("submit"); b.disabled = true; b.textContent = "Saving…"; say("submitMsg", "");
     api("create", data, { timeout: 120000 }).then(function (r) {
       b.textContent = label;
-      if (r.ok) { say("submitMsg", r.message, "ok"); show(b, false); show($("again"), true); GR.drop("grDraft:estimate"); recent(r.message.split("\n").slice(0, 2).join(" — ")); if (r.pending) renderNeeds(r.pending); return; }
+      if (r.ok) {
+        say("submitMsg", r.message, "ok"); show(b, false); show($("again"), true); GR.drop("grDraft:estimate"); recent(r.message.split("\n").slice(0, 2).join(" — ")); if (r.pending) renderNeeds(r.pending);
+        var photos = S.photos.slice(); S.photos = []; renderPhotos();   // handed to the uploader; the thumbnails come off the form
+        if (photos.length && r.estimate_id && r.photo_option_id) uploadPhotos({ id: r.estimate_id, option: r.photo_option_id, number: r.estimate_number }, photos);
+        else if (photos.length) say("phMsg", "⚠️ The estimate was saved but HCP didn’t say where to put the photos. Add them in HCP.", "err");
+        return;
+      }
       b.disabled = false; if (!r.net) S.reqId = "";
       if (r.created_customer) { var keepAddr = S.isNew ? readAddress("na") : null; openExisting(r.created_customer);
         if (keepAddr && S.addr === "new") { ["Street", "Unit", "City", "State", "Zip"].forEach(function (k, i) { $("xa" + k).value = [keepAddr.street, keepAddr.street_line_2, keepAddr.city, keepAddr.state, keepAddr.zip][i] || ""; }); } }
@@ -763,12 +809,113 @@
     });
   }
   $("again").onclick = function () {
+    if (S.uploading) { say("phMsg", "Photos are still going up. Give it a moment.", "wait"); return; }
+    if (S.unsent && !confirm("Some photos didn’t reach HCP. Start another estimate anyway? Those photos will be dropped.")) return;
+    S.unsent = null; say("phMsg", ""); show($("phRetry"), false); clearPhotos();
     S.fields = null; S.est = null; S.cust = null; resetSubmit(); setTarget("new"); show($("targetWrap"), false);
     $("heard").value = ""; $("eMsg").value = ""; $("vDate").value = ""; $("vTime").value = ""; $("jEmp").value = S.me; $("searchBox").value = "";
     $("jType").value = ""; $("jUnit").value = ""; $("options").innerHTML = ""; $("pNote").value = ""; $("estNum").value = ""; S.modeChosen = false; GR.saveDrafts();
     say("talkMsg", ""); show($("matchCard"), false); show($("confirmCard"), false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  // ---------- photos ----------
+  // Taken or picked before the write-up, kept in memory (shrunk to 1600 px, about 200–400 KB each). When it's written up,
+  // small copies of the first few are read for what's on them (brand, model, size). After the estimate is saved they are
+  // attached to it in HCP one at a time. A photo that doesn't go up stays here with a "try again" button.
+  var MAX_PHOTOS = 12, PH_PX = 1600, READ_PHOTOS = 4, READ_PX = 1024;
+  function drawSmall(src, w, h, px, q) {
+    return new Promise(function (resolve, reject) {
+      var k = Math.min(1, px / Math.max(w, h)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+      c.toBlob(function (b) { c.width = c.height = 0; b ? resolve(b) : reject(new Error("Couldn't prepare that photo.")); }, "image/jpeg", q);
+    });
+  }
+  function loadImage(blob) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(blob), img = new Image();
+      img.onload = function () { img.onload = img.onerror = null; resolve({ img: img, done: function () { URL.revokeObjectURL(url); } }); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Couldn't read that photo (" + (blob.type || blob.name || "unknown type") + ").")); };
+      img.src = url;
+    });
+  }
+  function shrinkPhoto(file) { return loadImage(file).then(function (x) { return drawSmall(x.img, x.img.naturalWidth, x.img.naturalHeight, PH_PX, 0.8).then(function (b) { x.done(); return b; }, function (e) { x.done(); throw e; }); }); }
+  function smallCopy(blob) { return loadImage(blob).then(function (x) { return drawSmall(x.img, x.img.naturalWidth, x.img.naturalHeight, READ_PX, 0.75).then(function (b) { x.done(); return b; }, function (e) { x.done(); throw e; }); }); }
+  function addPhoto(blob) {
+    if (S.photos.length >= MAX_PHOTOS) { say("talkMsg", "Up to " + MAX_PHOTOS + " photos per estimate. Add more in HCP.", "warn"); return false; }
+    S.photos.push({ id: GR.rid(), blob: blob, url: URL.createObjectURL(blob) }); renderPhotos(); return true;
+  }
+  function clearPhotos() { S.photos.forEach(function (p) { try { URL.revokeObjectURL(p.url); } catch (e) {} }); S.photos = []; renderPhotos(); }
+  function renderPhotos() {
+    var box = $("phList"); if (!box) return; box.innerHTML = "";
+    S.photos.forEach(function (p, i) {
+      var t = el("div", "ph"), img = el("img"); img.src = p.url; img.alt = "Photo " + (i + 1);
+      var x = el("button", null, "×"); x.type = "button"; x.title = "Remove this photo";
+      x.onclick = function () { try { URL.revokeObjectURL(p.url); } catch (e) {} S.photos.splice(S.photos.indexOf(p), 1); renderPhotos(); };
+      t.appendChild(img); t.appendChild(x); box.appendChild(t);
+    });
+    var n = S.photos.length;
+    $("phHint").textContent = n ? n + " photo" + (n === 1 ? "" : "s") + ". " + (n > READ_PHOTOS ? "The first " + READ_PHOTOS + " are" : n === 1 ? "It is" : "They are") + " read for brand, model and size when you tap Write it up. " + (n === 1 ? "It goes" : "All of them go") + " on the estimate in HCP when you save. Tap × to drop one."
+                                : "A label, a data plate, or the existing setup. Read for brand, model and size, then put on the estimate in HCP for the office.";
+  }
+  $("phPick").onclick = function () { $("phFile").click(); };
+  $("phFile").onchange = function () {
+    var files = Array.prototype.slice.call(this.files || []); this.value = "";
+    var chain = Promise.resolve();
+    files.forEach(function (f) { chain = chain.then(function () { return shrinkPhoto(f).then(addPhoto, function (e) { say("talkMsg", "❌ " + e.message, "err"); }); }); });
+  };
+  // in-page camera: snap as many as you like, then Done
+  var camStream = null, camShots = 0;
+  function stopCam() {
+    if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
+    $("camVid").srcObject = null; show($("cam"), false);
+  }
+  $("phCam").onclick = function () {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $("phFile").click(); return; }
+    stopAll();
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } } }).then(function (st) {
+      camStream = st; camShots = 0; $("camCount").textContent = ""; var v = $("camVid"); v.srcObject = st; show($("cam"), true);
+      var pl = v.play(); if (pl && pl.catch) pl.catch(function () {});
+    }).catch(function (e) {
+      say("talkMsg", "❌ The camera didn't open (" + (e && e.name === "NotAllowedError" ? "camera permission is off for this site — allow it in the browser's site settings" : (e && (e.name || e.message)) || "unknown") + "). Use “From gallery” instead.", "err");
+    });
+  };
+  $("camSnap").onclick = function () {
+    var v = $("camVid"); if (!v.videoWidth) return;
+    drawSmall(v, v.videoWidth, v.videoHeight, PH_PX, 0.8).then(function (b) {
+      if (addPhoto(b)) { camShots++; $("camCount").textContent = camShots + " taken"; }
+      if (S.photos.length >= MAX_PHOTOS) stopCam();
+    }, function () {});
+  };
+  $("camDone").onclick = stopCam;
+  document.addEventListener("visibilitychange", function () { if (document.hidden && camStream) stopCam(); });
+
+  function b64(blob) { return new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(String(fr.result).split(",")[1] || ""); }; fr.onerror = function () { rej(fr.error || new Error("Couldn't read the photo.")); }; fr.readAsDataURL(blob); }); }
+  function uploadPhotos(est, list) {
+    S.uploading = true; S.unsent = null; show($("phRetry"), false);
+    var total = list.length, sent = 0, failed = [], lastErr = "", label = "Estimate " + (est.number ? "#" + est.number : "");
+    function next(i) {
+      if (i >= total) {
+        S.uploading = false;
+        if (!failed.length) { say("phMsg", "📷 " + sent + " photo" + (sent === 1 ? "" : "s") + " added to " + label + " in HCP.", "ok"); return; }
+        S.unsent = { est: est, list: failed };
+        say("phMsg", "⚠️ " + failed.length + " of " + total + " photo" + (total === 1 ? "" : "s") + " didn't reach " + label + " (" + lastErr + "). They're still on this page — keep it open and tap Try again.", "err");
+        show($("phRetry"), true); return;
+      }
+      var p = list[i];
+      say("phMsg", "📷 Adding photo " + (i + 1) + " of " + total + " to " + label + "…", "busy");
+      b64(p.blob).then(function (data) {
+        return api("photo", { estimate_id: est.id, option_id: est.option, number: est.number, req_id: p.id, n: i + 1, mime: "image/jpeg", data: data }, { timeout: 90000 });
+      }).then(function (r) {
+        if (r && r.ok) { sent++; try { URL.revokeObjectURL(p.url); } catch (e) {} } else { failed.push(p); lastErr = (r && r.error) || "unknown error"; }
+        next(i + 1);
+      }, function (e) { failed.push(p); lastErr = (e && e.message) || "couldn't read the photo"; next(i + 1); });
+    }
+    next(0);
+  }
+  $("phRetry").onclick = function () { if (S.unsent && !S.uploading) uploadPhotos(S.unsent.est, S.unsent.list); };
+  window.addEventListener("beforeunload", function (e) { if (S.uploading || S.unsent) { e.preventDefault(); e.returnValue = ""; } });
 
   // ---------- needs pricing: write-ups saved with no price, priced later by anyone ----------
   function renderNeeds(list) {

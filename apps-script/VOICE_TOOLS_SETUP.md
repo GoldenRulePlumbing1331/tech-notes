@@ -511,6 +511,14 @@ added to that estimate as a new option. Saying "add this to estimate 2224" does 
 search box under the matches takes a number too ("2224", "#2224", "est 2224"). HCP can't filter estimates by number,
 so the script reads the newest page and jumps to the page the number should be on.
 
+**Photos.** "Take photos" / "From gallery" sit above Write it up (up to 12). Two things happen with them:
+- *Read for the write-up*: small copies of the first 4 go to the model with what was said, so a label or data plate
+  fills in brand, model, size and age. What was read is also put in the private notes ("From the photos: …"). If the
+  photos can't be read the write-up still comes back from what was said, and the page says so.
+- *Attached to the estimate*: after the save, every photo is put on the estimate in HCP (on the first option that was
+  just saved; HCP attaches per option). They are office-side: a photo only reaches the customer if someone attaches
+  it for them in HCP (TJ, Dec 7).
+
 **Write-up now, price later.** "Write-up only, price later" saves the draft to HCP with $0 lines, so the work is typed
 up on site even when the price isn't settled. It goes on the **Needs pricing** list at the top of the Estimate page
 and the office is emailed (`PRICING_ALERT_TO`). Anyone opens it from that list later, prices it, and the job price goes
@@ -537,7 +545,7 @@ each material and its book price, cost, margin — is in the option's private no
 2. Run `verifyAccess()` — now also reads the material price book and prints a few sample matches.
 3. Run `testPricingAlert()` once — Google asks for permission to send email (new for this project), then a test email
    arrives.
-4. Run `testWriteupThenPrice()` — makes ONE real draft on "Test Customer", unpriced, prices it, and checks the line
+4. Run `testWriteupThenPrice()` — makes ONE real draft on "Test Customer", unpriced, prices it, attaches a 1-pixel photo, and checks the line
    (PASS/FAIL in the log). Look at it in HCP: the private notes must not be on the customer view. Archive it.
 5. Deploy → Manage deployments → edit → **New version**.
 
@@ -546,6 +554,6 @@ takeoffs with estimated costs, plan/photo takeoffs, good/as priced/bad brackets,
 (the API has no terms field). Those stay a chat job in the HCP Integration project, with the Estimator handoff file.
 Past Estimate Descriptions entries aren't matched word for word either: the handoff has their index, not their text.
 
-**Checks**: `node estimate-server.js ..` (62: wording rules, material matching, saving with and without prices,
+**Checks**: `node estimate-server.js ..` (72: wording rules, material matching, saving with and without prices,
 pricing later, the list, the email; HCP and the AI faked) and the Estimate part of `node flows.js ..`.
 

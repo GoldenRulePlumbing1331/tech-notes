@@ -106,6 +106,24 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   await page.click("#submit"); await page.waitForTimeout(500);
   cr = lastEst("create");
   ok("estimate: saved with prices; the unpriced part goes as not in the book", cr.estimate.priced === true && cr.estimate.options[0].labor.mode === "hours" && cr.estimate.options[0].labor.hours === 2 && cr.estimate.options[0].materials.map(m => m.uuid).join() === "m6,m3,none" && /still needs 1 material/.test(await txt("#submitMsg")), await txt("#submitMsg"));
+  // photos: read for the write-up, then attached to the estimate
+  const PIC = { mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==", "base64") };
+  await page.goto(U("estimate.html")); await page.waitForTimeout(600);
+  ok("estimate photos: section shown before the write-up", await vis("#phSection") && /label, a data plate/.test(await txt("#phHint")));
+  await page.setInputFiles("#phFile", [Object.assign({ name: "label.png" }, PIC), Object.assign({ name: "setup.png" }, PIC)]); await page.waitForTimeout(500);
+  ok("estimate photos: two thumbnails, and it says what happens to them", (await page.locator("#phList .ph").count()) === 2 && /2 photos\. They are read for brand, model and size/.test(await txt("#phHint")));
+  await dictate();
+  let pp = lastEst("parse");
+  ok("estimate photos: small copies go with the write-up request", (pp.photos || []).length === 2 && pp.photos.every(x => x.mime === "image/jpeg" && x.data.length > 100));
+  ok("estimate photos: what was read goes to the private notes box", /From the photos: Kohler K-3658/.test(await page.inputValue("#pNote")) && !(await vis("#pbMsg")));
+  await page.fill("#naZip", "19380"); await page.click("#submit"); await page.waitForTimeout(1300);
+  const sentPh = log.filter(l => l.key === "estimate" && /"action":"photo"/.test(l.body)).map(l => JSON.parse(l.body));
+  ok("estimate photos: attached to the estimate after it's saved", /2 photos added to Estimate #2302 in HCP/.test(await txt("#phMsg")) && sentPh.length === 2 && sentPh.every(x => x.estimate_id === "est_9" && x.option_id === "o9" && x.number === "2302" && x.data.length > 100) && (await page.locator("#phList .ph").count()) === 0, await txt("#phMsg"));
+  await page.click("#again");
+  await page.setInputFiles("#phFile", [Object.assign({ name: "label.png" }, PIC)]); await page.waitForTimeout(400);
+  await page.fill("#heard", "John Doe 12 Main St toilet swap unreadable label"); await page.click("#lookup"); await page.waitForTimeout(700);
+  ok("estimate photos: says so when a photo couldn't be read, and still writes it up", /couldn’t be read this time/.test(await txt("#pbMsg")) && (await page.locator("#options .opt").count()) === 1);
+
   // an estimate number instead of a customer lookup
   await page.goto(U("estimate.html")); await page.waitForTimeout(600);
   await page.click('#custMode button[data-mode="estimate"]');
