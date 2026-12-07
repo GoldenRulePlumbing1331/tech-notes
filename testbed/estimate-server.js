@@ -262,6 +262,19 @@ r = t.esCreate_({ req_id: "r10", customer_id: "c1", estimate_id: e.id, estimate:
 ok("adding to an existing estimate: the photos go on the option that was just added", r.ok && r.photo_option_id === EST[e.id].options[EST[e.id].options.length - 1].id);
 t.esDismiss_(e.id, "test");
 
+/* ---- an estimate started in HCP has an empty "Option #1": the write-up goes into it, not beside it ---- */
+EST.hcp_made = { id: "hcp_made", estimate_number: "2382", customer: { id: "c1", first_name: "John", last_name: "Doe" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, options: [{ id: "optE", name: "Option #1", lines: [] }] };
+let nBefore = notes.length;
+r = t.esCreate_({ req_id: "r11", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Laundry Tub Faucet Replacement", labor: { mode: "hours", techs: 1, hours: 2 }, materials: [] })] } }, "Kyle Hunt");
+ok("empty Option #1: the write-up is put into it, no second option", r.ok && EST.hcp_made.options.length === 1 && EST.hcp_made.options[0].lines.length === 1 && EST.hcp_made.options[0].lines[0].name === "Laundry Tub Faucet Replacement (GR Supplied)" && EST.hcp_made.options[0].lines[0].unit_price === 30000 && /Written into Option #1 on Estimate 2382/.test(r.message), r.message || r.error);
+ok("empty Option #1: photos and the private note go on that option", r.photo_option_id === "optE" && notes.slice(nBefore).some(n => n.est === "hcp_made" && n.opt === "optE" && /Written up by Kyle Hunt/.test(n.content)));
+r = t.esCreate_({ req_id: "r12", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Later Option", labor: { mode: "hours", techs: 1, hours: 1 }, materials: [] })] } }, "Kyle Hunt");
+ok("an option that already has a line is left alone: the next write-up is added as a new option", r.ok && EST.hcp_made.options.length === 2 && EST.hcp_made.options[0].lines.length === 1 && EST.hcp_made.options[0].lines[0].name === "Laundry Tub Faucet Replacement (GR Supplied)" && /Added 1 option/.test(r.message), r.message || r.error);
+EST.hcp_two = { id: "hcp_two", estimate_number: "2383", customer: { id: "c1", first_name: "John", last_name: "Doe" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, options: [{ id: "optF", name: "Option #1", lines: [] }] };
+r = t.esCreate_({ req_id: "r13", customer_id: "c1", estimate_id: "hcp_two", estimate: { priced: false, options: [optIn({ title: "Good" }), optIn({ title: "Better" })] } }, "Kyle Hunt");
+ok("two options onto an estimate with one empty option: first fills it, second is added, both wait for pricing", r.ok && EST.hcp_two.options.length === 2 && EST.hcp_two.options[0].id === "optF" && EST.hcp_two.options[0].lines[0].name === "Good (GR Supplied)" && EST.hcp_two.options[1].name === "Better (GR Supplied)" && /written into Option #1, and 1 option\(s\) added/.test(r.message) && t.esPending_().filter(x => x.id === "hcp_two")[0].options.map(x => x.id).join() === "optF," + EST.hcp_two.options[1].id, r.message || r.error);
+t.esDismiss_("hcp_made", "test"); t.esDismiss_("hcp_two", "test");
+
 /* ---- rewrite ---- */
 reply = JSON.stringify({ title: "Toilet Replacement (HO Supplied)", supply: "HO", description: "Golden Rule will replace the toilet. Tested for leaks.", lines: ["Remove toilet", "Set toilet", "Test and cleanup"], condensed: "Replace toilet.", conditions: "" });
 w = t.esRewrite_({ title: "toilet swap", supply: "GR", description: "swap toilet", lines: "pull old\nset new", condensed: "", conditions: "" });
