@@ -886,7 +886,7 @@ function esOptionNote_(opt, who, rates, priced, verb) {
   if (opt.materials.length) {
     out.push('Materials:');
     opt.materials.forEach(m => {
-      const what = m.src === 'book' ? `${m.book}${m.part ? ' [' + m.part + ']' : ''} ${esMoney_(m.price)} each (cost ${esMoney_(m.cost)}), price book, confirmed`
+      const what = m.src === 'book' ? `${m.book}${m.part ? ' [' + m.part + ']' : ''}: our cost ${esMoney_(m.cost)} each, marked up ${esMoney_(m.price)} each, price book, confirmed`
                  : m.src === 'typed' ? `${m.name} ${esMoney_(m.price)} each, PRICE TYPED BY TECH (not in the price book)`
                  : `${m.name}${m.said && m.said !== m.name ? ' ("' + m.said + '")' : ''}: ${m.nobook ? 'NOT IN THE PRICE BOOK' : 'not matched to the price book yet'}, no price`;
       out.push(`  ${esQty_(m.qty)} x ${what}`);
@@ -894,6 +894,7 @@ function esOptionNote_(opt, who, rates, priced, verb) {
   }
   if (priced) {
     const g = esMargin_(opt, rates);
+    if (g.mat_sell > 0) out.push(`Materials: our cost ${esMoney_(g.mat_cost)}, marked up ${esMoney_(g.mat_sell)}` + (opt.materials.some(m => m.src === 'typed') ? ' (typed prices counted with no cost).' : '.'));
     if (g.margin != null) out.push(`Price ${esMoney_(g.sell)}, cost ${esMoney_(g.cost)}, margin ${(g.margin * 100).toFixed(1)}%` + (g.margin < rates.floor ? ` (UNDER the ${Math.round(rates.floor * 100)}% floor; ${esMoney_(g.floor_price)} clears it).` : '.'));
     else if (g.sell > 0) out.push(`Price ${esMoney_(g.sell)}. Margin not worked out (cost not known for every part of it).`);
   }
@@ -1184,15 +1185,47 @@ function esCreateLocked_(p, who) {
   return { ok: true, message: lines.join('\n'), estimate_number: e.estimate_number || '', estimate_id: e.id, photo_option_id: ((e.options || [])[0] || {}).id || '', dropped: dropped, pending: esPending_() };
 }
 
-/** Adds the reviewed options to an existing estimate (POST /estimates/{id}/options, one per option). */
+/**
+ * Options on an estimate with nothing in them yet: no line items, not approved or declined. HCP makes one ("Option #1")
+ * on every estimate started there. Oldest first, so Option #1 is filled before Option #2.
+ */
+function esEmptyOptions_(est) {
+  const out = [];
+  (est.options || []).forEach(o => {
+    if (!o || !o.id || Number(o.total_amount) > 0) return;
+    if (/approved|declined/i.test(String(o.approval_status || ''))) return;
+    if (/cancel|delete|complete|created job/i.test(String(o.status || ''))) return;
+    try { if (!esOptionLines_(est.id, o.id).length) out.push({ id: o.id, name: String(o.name || '').trim() }); }
+    catch (e) { console.warn('option lines not readable: ' + e.message); }
+  });
+  return out;
+}
+
+/**
+ * Adds the reviewed options to an existing estimate. An empty option already on it is filled first (line items via
+ * bulk_update); the rest go on as new options (POST /estimates/{id}/options).
+ */
 function esAddOptions_(p, who) {
   const est = p.estimate || {};
   const built = esBuild_(est);
   const privateNote = String(est.private_notes || '').trim().slice(0, 1000);
   const target = hcp_('get', '/estimates/' + encodeURIComponent(p.estimate_id));
   if (p.customer_id && target.customer && target.customer.id && target.customer.id !== p.customer_id) return { ok: false, error: 'That estimate belongs to a different customer.' };
-  const saved = [], kept = [], errors = [];
+  // An estimate started in HCP already has an empty "Option #1" (HCP shows "create an option from scratch or from a
+  // template" on it). The API can't rename or delete an option, so the write-up goes INTO the empty one instead of
+  // being added beside it. Anything past the empty ones is added as a new option.
+  const empties = esEmptyOptions_(target);
+  const saved = [], kept = [], errors = [], filled = [], byHand = [];
   built.hcp.forEach((o, i) => {
+    const slot = empties.shift();
+    if (slot) {
+      try {
+        hcp_('put', `/estimates/${encodeURIComponent(target.id)}/options/${encodeURIComponent(slot.id)}/line_items/bulk_update`, { line_items: o.line_items });
+        saved.push({ id: slot.id, name: slot.name }); kept.push(built.opts[i]); filled.push(slot.name || 'the empty option');
+        byHand.push(`✍️ By hand in HCP (pencil on the option): rename "${slot.name || 'the option'}" to: ${o.name}`);
+        return;
+      } catch (err) { console.warn('empty option not filled, adding a new one: ' + err.message); }
+    }
     try { saved.push(hcp_('post', `/estimates/${encodeURIComponent(target.id)}/options`, o)); kept.push(built.opts[i]); }
     catch (err) { errors.push(`${o.name}: ${err.message}`); }
   });
@@ -1205,7 +1238,10 @@ function esAddOptions_(p, who) {
     try { hcp_('post', `/estimates/${encodeURIComponent(target.id)}/options/${encodeURIComponent(saved[0].id)}/notes`, { content: `Note from ${who}: ${privateNote}` }); } catch (_) {}
   }
   const num = target.estimate_number || '';
-  const lines = [`✅ Added ${saved.length} option(s) to Estimate ${num}.`].concat(esSavedLines_(built, after));
+  const head = filled.length === saved.length ? `✅ Written into ${filled.join(', ')} on Estimate ${num}.`
+             : filled.length ? `✅ Estimate ${num}: written into ${filled.join(', ')}, and ${saved.length - filled.length} option(s) added.`
+             : `✅ Added ${saved.length} option(s) to Estimate ${num}.`;
+  const lines = [head].concat(esSavedLines_(built, after)).concat(byHand);
   if (errors.length) lines.push('⚠️ Not added — ' + errors.join('; '));
   lines.push('Nothing was sent to the customer. Review and send it from HCP.');
   console.log(`estimate ✅ +${saved.length} option(s) on ${num || target.id} by ${who}; priced: ${built.priced}; waiting: ${after.waiting.length}`);
@@ -1812,4 +1848,103 @@ function testWriteupThenPrice() {
     console.log('PASS photo attached to the estimate option: ' + ph.name);
   } catch (e) { console.log('FAIL photo not attached: ' + e.message); }
   console.log('Archive Estimate ' + made.estimate_number + ' in HCP when you\'ve looked at it. Check there that the private notes are NOT on the customer view.');
+}
+
+/**
+ * Run from the editor. Proves a write-up goes INTO an empty option instead of being added beside it — the state of
+ * every estimate started in HCP ("Option #1" with nothing in it). Only ever touches the dummy "Test Customer" at
+ * 1319 Pottstown Pike: uses an estimate of theirs that already has an empty option if there is one (best: make a blank
+ * estimate for them in HCP first), otherwise makes one through the API. No office email. Archive it afterwards.
+ */
+function testFillEmptyOption() {
+  const found = hcp_('get', '/customers?q=' + encodeURIComponent('Test Customer') + '&page_size=10').customers || [];
+  const cust = found.filter(c => /test/i.test([c.first_name, c.last_name, c.company].join(' ')) && (c.addresses || []).some(a => /1319 pottstown/i.test(a.street || '')))[0];
+  if (!cust) { console.log('❌ Couldn\'t find the dummy "Test Customer" at 1319 Pottstown Pike. Nothing was touched.'); return; }
+  const addr = cust.addresses.filter(a => /1319 pottstown/i.test(a.street || ''))[0];
+  const list = hcp_('get', `/estimates?customer_id=${encodeURIComponent(cust.id)}&page_size=10&sort_by=created_at&sort_direction=desc`).estimates || [];
+  let est = null, slot = null, madeHere = false;
+  for (const e of list) {
+    if (!e.customer || e.customer.id !== cust.id) continue;
+    if (['canceled', 'completed'].indexOf(String(e.work_status || '').toLowerCase()) !== -1) continue;
+    const empty = esEmptyOptions_(e);
+    if (empty.length) { est = e; slot = empty[0]; break; }
+  }
+  if (est) console.log(`Using Estimate ${est.estimate_number} on Test Customer: it already has an empty "${slot.name}" (${(est.options || []).length} option(s) in all).`);
+  else {
+    try { est = hcp_('post', '/estimates', { customer_id: cust.id, address_id: addr.id, options: [{ name: 'Option #1' }] }); madeHere = true; }
+    catch (e) { console.log('❌ HCP wouldn\'t make an estimate with an empty option through the API: ' + e.message + '\n   Make a blank estimate for Test Customer in HCP and run this again.'); return; }
+    est = hcp_('get', '/estimates/' + encodeURIComponent(est.id));
+    slot = esEmptyOptions_(est)[0];
+    console.log(`Made Estimate ${est.estimate_number} on Test Customer with ${(est.options || []).length} option(s); empty one: ${slot ? '"' + slot.name + '"' : 'NONE FOUND'}.`);
+    if (!slot) { console.log('FAIL the new estimate has no empty option to fill.'); return; }
+  }
+  const before = (est.options || []).length;
+  const was = props_().getProperty('PRICING_ALERT_TO');
+  props_().setProperty('PRICING_ALERT_TO', 'none');              // no office email for a test
+  let r;
+  try {
+    r = esAddOptions_({ customer_id: cust.id, estimate_id: est.id, estimate: { priced: true, private_notes: 'API test: safe to archive.',
+      options: [{ title: 'API test fill empty option', supply: 'GR', description: 'Test of writing into the empty option HCP makes. Tested for leaks.', lines: ['Remove existing fixture', 'Install new fixture', 'Test and cleanup'],
+                  condensed: 'Test write up.', conditions: '', materials: [], labor: { mode: 'hours', techs: 1, hours: 1 } }] } }, 'API test');
+  } finally { if (was) props_().setProperty('PRICING_ALERT_TO', was); else props_().deleteProperty('PRICING_ALERT_TO'); }
+  if (!r.ok) { console.log('❌ ' + r.error); return; }
+  console.log(r.message);
+  const after = hcp_('get', '/estimates/' + encodeURIComponent(est.id));
+  const lines = esOptionLines_(est.id, slot.id);
+  const mine = (after.options || []).filter(o => o.id === slot.id)[0] || {};
+  console.log(`   Options now: ${(after.options || []).map(o => `"${o.name}" $${((Number(o.total_amount) || 0) / 100).toFixed(2)}`).join(' | ')}`);
+  console.log(`   Lines in "${slot.name}": ` + lines.map(l => `${l.name} ${l.quantity} x $${(Number(l.unit_price) / 100).toFixed(2)}`).join(' | '));
+  console.log(((after.options || []).length === before ? 'PASS' : 'FAIL') + ` no option added (${before} before, ${(after.options || []).length} after)`);
+  console.log((lines.length === 1 && lines[0].name === 'API test fill empty option (GR Supplied)' && Number(lines[0].unit_price) === esRates_().labor_rate ? 'PASS' : 'FAIL') + ' the job line is in the option that was empty, with its price');
+  console.log((Number(mine.total_amount) === esRates_().labor_rate ? 'PASS' : 'FAIL') + ' the option total in HCP matches');
+  console.log((r.photo_option_id === slot.id ? 'PASS' : 'FAIL') + ' photos would go on that same option');
+  console.log(`${madeHere ? 'This estimate was made through the API. ' : ''}Archive Estimate ${after.estimate_number || est.estimate_number} in HCP when you've looked at it.`);
+}
+
+/**
+ * Run from the editor. Finds out what the API can set on an estimate OPTION beyond its name and line items — HCP's
+ * "Edit option" box has Option name, Option description and an image, and the published spec lists none of them for
+ * writing. Makes ONE estimate on the dummy "Test Customer" (1319 Pottstown Pike), tries each way of sending a
+ * description and of renaming an option, and logs exactly what HCP kept. No office email, nothing sent. Archive it after.
+ */
+function probeOptionFields() {
+  const found = hcp_('get', '/customers?q=' + encodeURIComponent('Test Customer') + '&page_size=10').customers || [];
+  const cust = found.filter(c => /test/i.test([c.first_name, c.last_name, c.company].join(' ')) && (c.addresses || []).some(a => /1319 pottstown/i.test(a.street || '')))[0];
+  if (!cust) { console.log('❌ Couldn\'t find the dummy "Test Customer" at 1319 Pottstown Pike. Nothing was touched.'); return; }
+  const addr = cust.addresses.filter(a => /1319 pottstown/i.test(a.street || ''))[0];
+  const line = n => [{ name: 'API probe line ' + n, description: 'Line item description ' + n + '.', quantity: 1, unit_price: 100, unit_cost: 0 }];
+  const raw = (method, path, body) => {
+    const opts = { method: method, headers: { Authorization: 'Token ' + apiKey_(), Accept: 'application/json' }, muteHttpExceptions: true };
+    if (body) { opts.contentType = 'application/json'; opts.payload = JSON.stringify(body); }
+    const res = UrlFetchApp.fetch(ES.BASE + path, opts);
+    return { code: res.getResponseCode(), text: res.getContentText() };
+  };
+  const show = o => JSON.stringify(o, (k, v) => (k === 'notes' || k === 'attachments') ? undefined : v);
+  // 1. create: a message on the estimate, and every likely key on the option itself
+  const made = raw('post', '/estimates', { customer_id: cust.id, address_id: addr.id, message: 'PROBE-A estimate message',
+    options: [{ name: 'API probe option 1', description: 'PROBE-B option.description', option_description: 'PROBE-C option.option_description',
+                message_from_pro: 'PROBE-D option.message_from_pro', message: 'PROBE-E option.message', line_items: line(1) }] });
+  console.log('POST /estimates → ' + made.code);
+  if (made.code < 200 || made.code >= 300) { console.log(made.text.slice(0, 500)); return; }
+  const e = JSON.parse(made.text), o1 = (e.options || [])[0] || {};
+  console.log('Estimate ' + e.estimate_number + ' made. Keys on the estimate: ' + Object.keys(e).join(', '));
+  console.log('Option 1 as returned: ' + show(o1));
+  // 2. a second option, same keys
+  const add = raw('post', `/estimates/${e.id}/options`, { name: 'API probe option 2', description: 'PROBE-F option.description', option_description: 'PROBE-G option.option_description',
+    message_from_pro: 'PROBE-H option.message_from_pro', message: 'PROBE-I option.message', line_items: line(2) });
+  console.log('POST …/options → ' + add.code + ' ' + add.text.slice(0, 600));
+  let o2 = {}; try { o2 = JSON.parse(add.text); } catch (_) {}
+  // 3. is there any way to change an option after it exists (name / description)? Not in the spec; ask HCP directly.
+  [['put', `/estimates/${e.id}/options/${o1.id}`], ['patch', `/estimates/${e.id}/options/${o1.id}`], ['put', `/estimates/${e.id}`], ['patch', `/estimates/${e.id}`]].forEach(t => {
+    const body = /options\//.test(t[1]) ? { name: 'API probe option 1 RENAMED', description: 'PROBE-J', message_from_pro: 'PROBE-K' }
+                                        : { message: 'PROBE-L estimate message changed', options: [{ id: o1.id, name: 'API probe option 1 RENAMED VIA ESTIMATE', message_from_pro: 'PROBE-M' }] };
+    const r = raw(t[0], t[1], body);
+    console.log(`${t[0].toUpperCase()} ${t[1].replace(e.id, '{id}').replace(o1.id || 'x', '{option}')} → ${r.code} ${r.text.slice(0, 160).replace(/\s+/g, ' ')}`);
+  });
+  // 4. what HCP has now
+  const back = JSON.parse(raw('get', '/estimates/' + e.id).text);
+  (back.options || []).forEach((o, i) => console.log(`Read back option ${i + 1}: ` + show(o)));
+  const all = JSON.stringify(back);
+  console.log('PROBE texts HCP kept anywhere on the estimate: ' + ((all.match(/PROBE-[A-M]/g) || []).filter((x, i, a) => a.indexOf(x) === i).join(', ') || 'none'));
+  console.log(`Open Estimate ${back.estimate_number} in HCP → each option → pencil: is anything in "Option description"? Then archive it.`);
 }

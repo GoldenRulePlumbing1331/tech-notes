@@ -38,6 +38,9 @@
   .mat .said { font-size: 13px; color: var(--muted); margin-top: 4px; }
   .mat .choice { background: var(--card); padding: 8px 10px; margin-top: 6px; font-size: 15px; }
   .mat .choice small { display: block; color: var(--muted); font-size: 13px; }
+  .mat .choice small.costs { color: var(--ink); font-weight: 600; }
+  .mat .mtot { font-size: 14px; font-weight: 600; margin-top: 6px; }
+  .pr .costkey { margin: 0 0 2px; }
   .mat .state { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; margin-top: 8px; }
   .mat .state.todo { color: var(--warn-ink); background: var(--warn-bg); }
   .mat .state.ok { color: var(--ok-ink); background: var(--ok-bg); }
@@ -481,6 +484,7 @@
 
     // materials
     root.appendChild(el("label", null, "Materials"));
+    root.appendChild(el("div", "hint costkey", "Our cost = what we pay, sales tax included (the price book cost). Marked up = what the customer is charged (the price book price)."));
     var mats = el("div", "mats"); root.appendChild(mats);
     var none = el("div", "hint", "No materials named. Add one to look it up in the price book."); root.appendChild(none);
     function matRow(m) {
@@ -496,6 +500,7 @@
       var cands = el("div", "cands"); row.appendChild(cands);
       var typedBox = num("Price each ($), only if you know it", "mtyped", m.src === "typed" && m.price ? (m.price / 100).toFixed(2) : ""); row.appendChild(typedBox);
       var state = el("span", "state"); row.appendChild(state);
+      var tot = el("div", "mtot"); row.appendChild(tot);
       function picked() { var on = cands.querySelector("input:checked"); return on ? on.value : ""; }
       function setState() {
         var v = picked();
@@ -506,13 +511,13 @@
       function choice(value, title, sub, checked) {
         var l = el("label", "choice"); var rb = el("input"); rb.type = "radio"; rb.name = group; rb.value = value; rb.checked = !!checked;
         rb.onchange = function () { setState(); touched(); };
-        var t = el("span", null, title); if (sub) t.appendChild(el("small", null, sub));
+        var t = el("span", null, title); [].concat(sub || []).filter(Boolean).forEach(function (x, i) { t.appendChild(el("small", i === 0 && /^Our cost/.test(x) ? "costs" : null, x)); });
         l.appendChild(rb); l.appendChild(t); cands.appendChild(l); return rb;
       }
       function fill(list, chosen) {
         cands.innerHTML = "";
         (list || []).forEach(function (c) {
-          var rb = choice(c.uuid, c.name + " — " + money(c.price) + (c.uom ? " / " + c.uom : ""), [c.category, c.part ? "#" + c.part : ""].filter(Boolean).join(" · "), chosen === c.uuid);
+          var rb = choice(c.uuid, c.name, ["Our cost " + (c.cost > 0 ? money(c.cost) : "not in the book") + " · Marked up " + money(c.price) + (c.uom && !/^(each|ea)$/i.test(c.uom) ? " per " + c.uom : ""), [c.category, c.part ? "#" + c.part : ""].filter(Boolean).join(" · ")], chosen === c.uuid);
           rb.dataset.price = c.price; rb.dataset.cost = c.cost || 0; rb.dataset.name = c.name;
         });
         if (!(list || []).length) cands.appendChild(el("div", "said", m.book_ok === false ? "The material price book couldn’t be read just now." : "Nothing like it found in the price book."));
@@ -527,6 +532,15 @@
         api("material", { q: q }, { timeout: 90000 }).then(function (r) { search.disabled = false; search.textContent = "Search the price book"; if (r.ok) { fill(r.candidates || [], ""); touched(); } else alert(r.error); });
       };
       row.appendChild(el("div")).appendChild(search);
+      // this material's line: quantity × our cost against quantity × marked up
+      row._sum = function () {
+        var r = row._read();
+        if (!(r.price > 0)) { tot.textContent = ""; return; }
+        var q = "Qty " + (Math.round(r.qty * 100) / 100) + ": ";
+        tot.textContent = r.uuid === "none" ? q + "typed price " + money(r.price) + " = " + money(Math.round(r.price * r.qty)) + " · our cost not known"
+                                            : q + "our cost " + money(Math.round(r.cost * r.qty)) + " · marked up " + money(Math.round(r.price * r.qty));
+      };
+      typedBox.querySelector("input").addEventListener("input", function () { row._sum(); });
       row._read = function () {
         var v = picked(), on = cands.querySelector("input:checked");
         return { said: row._said, name: name.value.trim(), qty: parseFloat(qty.value) || 1, uuid: v, typed: v === "none" ? cents(typedBox.querySelector("input").value) : 0,
@@ -557,17 +571,19 @@
       var typed = priced.some(function (x) { return x.uuid === "none"; });
       var known = (p.labor.mode === "hours" || (p.labor.mode === "flat" && p.labor.cost > 0)) && !typed;
       var sell = labSell + matSell, cost = labCost + matCost;
-      return { p: p, th: th, labSell: labSell, matSell: matSell, sell: sell, cost: cost, open: open, unpicked: p.materials.filter(function (x) { return !x.uuid; }).length,
+      return { p: p, th: th, labSell: labSell, matSell: matSell, matCost: matCost, typed: typed, sell: sell, cost: cost, open: open, unpicked: p.materials.filter(function (x) { return !x.uuid; }).length,
                margin: known && sell > 0 ? (sell - cost) / sell : null, floorPrice: known ? Math.ceil(cost / (1 - rates.floor) / 100) * 100 : null };
     }
     function refresh() {
       show(none, !mats.children.length);
+      [].forEach.call(mats.children, function (r) { if (r._sum) r._sum(); });
       var s = sums();
       calc.textContent = s.p.labor.mode === "hours" ? (Math.round(s.th * 100) / 100) + " tech hours × " + money(rates.labor_rate) + " = " + money(s.labSell) : "";
       var lines = [], cls = "margin";
       if (!s.p.labor.mode && !s.p.materials.length) lines.push("No prices yet.");
       else {
         lines.push("Labor " + (s.p.labor.mode ? money(s.labSell) : "not priced") + (s.p.materials.length ? " · Materials " + money(s.matSell) + (s.open.length ? " (" + s.open.length + " with no price)" : "") : ""));
+        if (s.matSell > 0) lines.push("Materials: our cost " + money(s.matCost) + " · marked up " + money(s.matSell) + (s.typed ? " (typed prices have no cost)" : ""));
         lines.push("Total so far " + money(s.sell));
         if (s.unpicked) lines.push("⚠️ " + s.unpicked + " material" + (s.unpicked > 1 ? "s" : "") + " still to confirm.");
         if (s.margin != null) {

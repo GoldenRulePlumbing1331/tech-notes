@@ -557,3 +557,28 @@ Past Estimate Descriptions entries aren't matched word for word either: the hand
 **Checks**: `node estimate-server.js ..` (72: wording rules, material matching, saving with and without prices,
 pricing later, the list, the email; HCP and the AI faked) and the Estimate part of `node flows.js ..`.
 
+
+## Estimate — what the API can't reach is done by hand (2026-12-07, evening)
+
+Checked on Test Customer (#1224, #2383) and in HCP's own "Edit option" box (pencil on the option):
+
+| In HCP's Edit option box | Through the API |
+|---|---|
+| Option name | Only when the tool creates the option. There is no rename (PUT / PATCH on an option or estimate → 404). |
+| Option description | Not reachable. A `message` sent when an estimate is created comes back on every option as `message_from_pro`, but it does not show in Option description. |
+| Image | Not reachable. |
+| Line items in an option that is still empty | Yes: `PUT …/options/{id}/line_items/bulk_update` with lines that have no id. |
+
+- **Estimates started in HCP already have an empty "Option #1".** Adding a write-up by estimate number used to put it in a
+  second option, so HCP opened on the empty one and asked to create an option (seen on #2382). Now an empty option
+  (no line items, not approved or declined) is filled first; anything past the empty ones is added as a new option.
+  The saved message ends with **"✍️ By hand in HCP (pencil on the option): rename "Option #1" to: …"** because the tab
+  keeps HCP's name. Option description and the image are typed / added there by hand too; the write-up stays in the
+  line item description (Copy write-up on the page puts it on the clipboard).
+- **Materials show our cost against the marked up price.** Each price book match reads "Our cost $7.60 · Marked up $18.50";
+  a confirmed material shows its line ("Qty 2: our cost $15.20 · marked up $37.00"); the margin box and the option's
+  private note in HCP carry the materials total both ways. Our cost is the price book **cost** (Weinstein price × 1.06,
+  so sales tax is in it); marked up is the price book **price**. A part with a typed price has no cost.
+- Editor checks: `testFillEmptyOption()` (writes into an empty option on Test Customer) and `probeOptionFields()`
+  (what HCP keeps of a description / rename sent through the API). Both only touch Test Customer and send no email.
+- Test estimates to archive on Test Customer: #2378, #2379, #2383; #1224 has a $150 test line in its Option #1.
