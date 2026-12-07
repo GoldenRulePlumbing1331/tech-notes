@@ -886,7 +886,7 @@ function esOptionNote_(opt, who, rates, priced, verb) {
   if (opt.materials.length) {
     out.push('Materials:');
     opt.materials.forEach(m => {
-      const what = m.src === 'book' ? `${m.book}${m.part ? ' [' + m.part + ']' : ''} ${esMoney_(m.price)} each (cost ${esMoney_(m.cost)}), price book, confirmed`
+      const what = m.src === 'book' ? `${m.book}${m.part ? ' [' + m.part + ']' : ''}: our cost ${esMoney_(m.cost)} each, marked up ${esMoney_(m.price)} each, price book, confirmed`
                  : m.src === 'typed' ? `${m.name} ${esMoney_(m.price)} each, PRICE TYPED BY TECH (not in the price book)`
                  : `${m.name}${m.said && m.said !== m.name ? ' ("' + m.said + '")' : ''}: ${m.nobook ? 'NOT IN THE PRICE BOOK' : 'not matched to the price book yet'}, no price`;
       out.push(`  ${esQty_(m.qty)} x ${what}`);
@@ -894,6 +894,7 @@ function esOptionNote_(opt, who, rates, priced, verb) {
   }
   if (priced) {
     const g = esMargin_(opt, rates);
+    if (g.mat_sell > 0) out.push(`Materials: our cost ${esMoney_(g.mat_cost)}, marked up ${esMoney_(g.mat_sell)}` + (opt.materials.some(m => m.src === 'typed') ? ' (typed prices counted with no cost).' : '.'));
     if (g.margin != null) out.push(`Price ${esMoney_(g.sell)}, cost ${esMoney_(g.cost)}, margin ${(g.margin * 100).toFixed(1)}%` + (g.margin < rates.floor ? ` (UNDER the ${Math.round(rates.floor * 100)}% floor; ${esMoney_(g.floor_price)} clears it).` : '.'));
     else if (g.sell > 0) out.push(`Price ${esMoney_(g.sell)}. Margin not worked out (cost not known for every part of it).`);
   }
@@ -1214,13 +1215,14 @@ function esAddOptions_(p, who) {
   // template" on it). The API can't rename or delete an option, so the write-up goes INTO the empty one instead of
   // being added beside it. Anything past the empty ones is added as a new option.
   const empties = esEmptyOptions_(target);
-  const saved = [], kept = [], errors = [], filled = [];
+  const saved = [], kept = [], errors = [], filled = [], byHand = [];
   built.hcp.forEach((o, i) => {
     const slot = empties.shift();
     if (slot) {
       try {
         hcp_('put', `/estimates/${encodeURIComponent(target.id)}/options/${encodeURIComponent(slot.id)}/line_items/bulk_update`, { line_items: o.line_items });
         saved.push({ id: slot.id, name: slot.name }); kept.push(built.opts[i]); filled.push(slot.name || 'the empty option');
+        byHand.push(`✍️ By hand in HCP (pencil on the option): rename "${slot.name || 'the option'}" to: ${o.name}`);
         return;
       } catch (err) { console.warn('empty option not filled, adding a new one: ' + err.message); }
     }
@@ -1239,7 +1241,7 @@ function esAddOptions_(p, who) {
   const head = filled.length === saved.length ? `✅ Written into ${filled.join(', ')} on Estimate ${num}.`
              : filled.length ? `✅ Estimate ${num}: written into ${filled.join(', ')}, and ${saved.length - filled.length} option(s) added.`
              : `✅ Added ${saved.length} option(s) to Estimate ${num}.`;
-  const lines = [head].concat(esSavedLines_(built, after));
+  const lines = [head].concat(esSavedLines_(built, after)).concat(byHand);
   if (errors.length) lines.push('⚠️ Not added — ' + errors.join('; '));
   lines.push('Nothing was sent to the customer. Review and send it from HCP.');
   console.log(`estimate ✅ +${saved.length} option(s) on ${num || target.id} by ${who}; priced: ${built.priced}; waiting: ${after.waiting.length}`);
