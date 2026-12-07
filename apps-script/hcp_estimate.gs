@@ -875,11 +875,13 @@ function esHcpLines_(opt, priced, rates) {
 }
 
 /**
- * HCP's activity feed (where notes show) throws away plain line breaks, so a note with several lines arrives as one
- * clump. It does keep <br> (checked Dec 7 on Test Customer #2383: of newline, CR, <br>, <p>, U+2028 and the rest, only
- * <br> came out as a line break). Every note this script posts is built as lines and joined here.
+ * HCP shows an estimate note in two places, and they treat line breaks differently (checked Dec 7 on Test Customer #2383):
+ *   - the Notes list ("Show more") keeps plain newlines and would print a <br> as text;
+ *   - the Activity feed drops newlines and runs the lines together (it does that to notes typed in HCP too).
+ * So a note is plain lines, the way HCP stores its own, with blank lines between blocks. Each line also ends in a space
+ * and each block starts with a CAPS label, so the feed's run-together version still reads as separate parts.
  */
-const ES_NOTE_BREAK_ = '<br>';
+const ES_NOTE_BREAK_ = ' \n';
 function esNote_(lines, max) {
   const flat = [].concat(lines).join('\n').replace(/\r\n?/g, '\n').split('\n').map(x => x.replace(/\s+$/, ''));
   while (flat.length && !flat[flat.length - 1]) flat.pop();
