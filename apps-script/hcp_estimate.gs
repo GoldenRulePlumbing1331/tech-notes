@@ -8,8 +8,9 @@
  *   2. looks the customer up in Housecall Pro (or sets up a new one, same as the New Job page),
  *   3. looks every material the tech named up in the HCP MATERIAL price book and shows the matches. The tech taps the
  *      right one. Nothing is priced on a guess; a part that isn't in the book stays unpriced and is flagged,
- *   4. saves the write-up to HCP as a DRAFT, with or without prices. Wording, prices and private notes are kept apart:
- *      a write-up can be saved on site and priced later (by anyone, from the "Needs pricing" list on the page),
+ *   4. saves the write-up to HCP as a DRAFT, with or without a price. The customer side shows ONE price per job, never
+ *      labor or materials on their own. Wording, pricing and private notes are kept apart: a write-up can be saved on
+ *      site and priced later (by anyone, from the "Needs pricing" list on the page),
  *   5. emails the office when a write-up is waiting on a price.
  * Nothing is sent to the customer until someone sends it from HCP.
  * Separate project from the Job Summary, New Job, Dispatch and Order scripts.
@@ -759,16 +760,15 @@ function esCustomer_(c) {
 /* ───────────── write-up → HCP, with pricing kept separate ───────────── */
 
 /**
- * How an option goes into HCP (two lines, so the wording and the prices never share a field):
- *   line 1  name = the title with its supply source; description = description + action lines + conditions.
- *           Price: tech-hours × the labor rate, or a flat price. $0 until it's priced.
- *   line 2  "Materials" (only when materials were named): the confirmed price book materials added up. $0 until priced.
- * Private things (the tech's notes, the itemized materials, hours, margin) only ever go to HCP's private notes.
- * An option that isn't fully priced is kept on the "needs pricing" list (script properties NP_<estimate id>) and the
- * office is emailed (PRICING_ALERT_TO). Pricing later re-reads the lines from HCP and changes prices only.
+ * How an option goes into HCP: ONE line, so the customer sees one price for the job and nothing else (TJ, Dec 7 2026:
+ * no labor or material costs on the customer side).
+ *   name = the title with its supply source; description = description + action lines + conditions;
+ *   quantity 1; price = labor + confirmed materials added together; $0 until it's priced.
+ * The breakdown (tech-hours, each material and its book price, cost, margin) and the tech's notes only ever go to
+ * HCP's private notes. An option that isn't fully priced is kept on the "needs pricing" list (script properties
+ * NP_<estimate id>, which also remember what has been priced so far) and the office is emailed (PRICING_ALERT_TO).
+ * Pricing later re-reads the lines from HCP and changes the price and cost of that one line only.
  */
-const ES_MAT_LINE_ = 'Materials';
-const ES_MAT_DESC_ = 'Materials supplied by Golden Rule Plumbing for the work described.';
 
 /** Labor sell rate, loaded labor cost (cents per tech-hour) and the margin floor. Script properties override the defaults. */
 function esRates_() {
@@ -831,15 +831,10 @@ function esMargin_(opt, rates) {
            margin: known && sell > 0 && !typed ? (sell - cost) / sell : null, floor_price: known && !typed ? Math.ceil(cost / (1 - rates.floor) / 100) * 100 : null };
 }
 
-/** The two HCP lines for a new option. */
+/** The one HCP line for a new option: the job and its price. No labor or material lines for the customer to see. */
 function esHcpLines_(opt, priced, rates) {
-  const m = esMargin_(opt, rates), lab = opt.labor;
-  const main = { name: esFullTitle_(opt.title, opt.supply), description: esDescText_(opt), quantity: 1, unit_price: 0, unit_cost: 0 };
-  if (priced && lab.mode === 'hours') { main.quantity = esTechHours_(lab); main.unit_price = rates.labor_rate; main.unit_cost = rates.labor_cost; }
-  else if (priced && lab.mode === 'flat') { main.unit_price = lab.flat; main.unit_cost = lab.cost; }
-  const lines = [main];
-  if (opt.materials.length) lines.push({ name: ES_MAT_LINE_, description: ES_MAT_DESC_, quantity: 1, unit_price: priced ? m.mat_sell : 0, unit_cost: priced ? m.mat_cost : 0 });
-  return lines;
+  const g = esMargin_(opt, rates);
+  return [{ name: esFullTitle_(opt.title, opt.supply), description: esDescText_(opt), quantity: 1, unit_price: priced ? g.sell : 0, unit_cost: priced ? g.cost : 0 }];
 }
 
 /** The private note that goes on each option: everything internal, nothing the customer sees. */
@@ -887,7 +882,7 @@ function esBuild_(est) {
 function esNpGet_(id) { try { return JSON.parse(props_().getProperty('NP_' + id) || 'null'); } catch (_) { return null; } }
 function esNpDrop_(id) { try { props_().deleteProperty('NP_' + id); } catch (_) {} }
 function esNpPut_(entry) {
-  const lean = o => ({ id: o.id, title: o.title, supply: o.supply, labor: o.labor, needs: o.needs,
+  const lean = o => ({ id: o.id, title: o.title, supply: o.supply, labor: o.labor, lp: !!o.lp, needs: o.needs,
     materials: o.materials.map(m => ({ said: m.said, name: m.name, qty: m.qty, uuid: m.uuid, book: m.book, part: m.part, uom: m.uom, price: m.price, cost: m.cost, src: m.src, nobook: !!m.nobook })) });
   entry = Object.assign({}, entry, { options: entry.options.map(lean) });
   let s = JSON.stringify(entry);
@@ -938,6 +933,7 @@ function esAfterSave_(estimateId, number, saved, built, customer, address, who, 
     if (hcpOpt.id) used[hcpOpt.id] = true;
     o.id = hcpOpt.id || '';
     o.needs = esNeeds_(o, built.priced);
+    o.lp = built.priced && !!o.labor.mode;                       // labor is already in the price that went to HCP
     if (o.id) {
       try { hcp_('post', `/estimates/${encodeURIComponent(estimateId)}/options/${encodeURIComponent(o.id)}/notes`, { content: esOptionNote_(o, who, built.rates, built.priced, 'Written up') }); }
       catch (e) { console.warn('option note failed: ' + e.message); }
@@ -1169,8 +1165,8 @@ function esDraftMaterials_(list) {
 
 /**
  * Puts prices on a write-up that's already in HCP. The option's lines are read from HCP first and every one of them is
- * sent back (HCP's bulk update is given the whole list), with only quantity, price and cost changed on the work line and
- * the Materials line. Wording is never touched here.
+ * sent back (HCP's bulk update is given the whole list), with only the price and cost changed on the job's line.
+ * Wording is never touched here.
  */
 function esPriceIt_(p, who) {
   const id = String(p.estimate_id || '').trim();
@@ -1185,38 +1181,31 @@ function esPriceIt_(p, who) {
     if (!inp) { left.push(eo); return; }
     const opt = Object.assign({ title: eo.title, supply: eo.supply, condensed: '', addons: [] }, esPricingIn_(inp));
     opt.id = eo.id;
+    if (!opt.labor.mode && eo.lp && eo.labor && eo.labor.mode) opt.labor = eo.labor;      // labor priced on an earlier pass still counts
     const name = esFullTitle_(eo.title, eo.supply);
     if (!opt.labor.mode && !opt.materials.some(m => m.src)) { left.push(eo); msgs.push(name + ': nothing to price yet.'); return; }
     let live;
     try { live = esOptionLines_(id, eo.id); }
     catch (e) { left.push(eo); msgs.push(`⚠️ ${name}: couldn’t read it from HCP (${e.message}).`); return; }
-    const main = live.filter(li => li.name === name)[0] || live.filter(li => li.name !== ES_MAT_LINE_)[0];
-    const mat = live.filter(li => li.name === ES_MAT_LINE_)[0];
+    const main = live.filter(li => li.name === name)[0] || live[0];
     if (!main) { left.push(eo); msgs.push(`⚠️ ${name}: its lines were changed in HCP, so price it there.`); return; }
     const g = esMargin_(opt, rates);
     const list = live.map(li => {
       const row = { id: li.id, name: li.name, description: String(li.description || ''), quantity: Number(li.quantity) || 1,
                     unit_price: Math.round(Number(li.unit_price) || 0), unit_cost: Math.round(Number(li.unit_cost) || 0), kind: li.kind || 'labor', taxable: !!li.taxable };
       if (li.service_item_id) { row.service_item_id = li.service_item_id; if (li.service_item_type) row.service_item_type = li.service_item_type; }
-      if (li.id === main.id && opt.labor.mode === 'hours') { row.quantity = esTechHours_(opt.labor); row.unit_price = rates.labor_rate; row.unit_cost = rates.labor_cost; }
-      else if (li.id === main.id && opt.labor.mode === 'flat') { row.quantity = 1; row.unit_price = opt.labor.flat; row.unit_cost = opt.labor.cost; }
-      else if (mat && li.id === mat.id && g.mat_sell > 0) { row.quantity = 1; row.unit_price = g.mat_sell; row.unit_cost = g.mat_cost; }
+      if (li.id === main.id) { row.quantity = 1; row.unit_price = g.sell; row.unit_cost = g.cost; }   // one price for the job
       return row;
     });
-    if (!mat && g.mat_sell > 0) list.push({ name: ES_MAT_LINE_, description: ES_MAT_DESC_, quantity: 1, unit_price: g.mat_sell, unit_cost: g.mat_cost, kind: 'materials', taxable: false });
     try { hcp_('put', `/estimates/${encodeURIComponent(id)}/options/${encodeURIComponent(eo.id)}/line_items/bulk_update`, { line_items: list }); }
-    catch (e) { left.push(eo); msgs.push(`⚠️ ${name}: HCP didn’t take the prices (${e.message}).`); return; }
+    catch (e) { left.push(eo); msgs.push(`⚠️ ${name}: HCP didn’t take the price (${e.message}).`); return; }
     changed++;
-    // A labor price already in HCP from an earlier pass still counts.
-    const laborDone = !!opt.labor.mode || main.unit_price > 0;
-    const needs = esNeeds_(opt, true).filter(n => !(n === 'labor' && laborDone));
+    const needs = esNeeds_(opt, true);
     opt.needs = needs;
     try { hcp_('post', `/estimates/${encodeURIComponent(id)}/options/${encodeURIComponent(eo.id)}/notes`, { content: esOptionNote_(opt, who, rates, true, 'Priced') }); }
     catch (e) { console.warn('pricing note failed: ' + e.message); }
-    const amount = li => li ? Math.round((Number(li.unit_price) || 0) * (Number(li.quantity) || 1)) : 0;
-    const total = (opt.labor.mode ? g.labor_sell : amount(main)) + (g.mat_sell > 0 ? g.mat_sell : amount(mat));
-    msgs.push(name + ': ' + esMoney_(total) + (opt.labor.mode && g.margin != null ? `, margin ${(g.margin * 100).toFixed(1)}%` : '') + (needs.length ? ' (still needs ' + needs.join(', ') + ')' : ''));
-    if (needs.length) left.push(Object.assign({}, eo, { labor: opt.labor.mode ? opt.labor : eo.labor, materials: opt.materials, needs: needs }));
+    msgs.push(name + ': ' + esMoney_(g.sell) + (g.margin != null ? `, margin ${(g.margin * 100).toFixed(1)}%` : '') + (needs.length ? ' so far (still needs ' + needs.join(', ') + ')' : ''));
+    if (needs.length) left.push(Object.assign({}, eo, { labor: opt.labor, lp: !!opt.labor.mode, materials: opt.materials, needs: needs }));
   });
   const note = String(p.private_notes || '').trim().slice(0, 1000);
   if (note && entry.options[0]) { try { hcp_('post', `/estimates/${encodeURIComponent(id)}/options/${encodeURIComponent(entry.options[0].id)}/notes`, { content: `Note from ${who}: ${note}` }); } catch (_) {} }
@@ -1687,11 +1676,10 @@ function testWriteupThenPrice() {
   console.log(r.ok ? r.message : '❌ Pricing failed: ' + r.error);
   const after = esOptionLines_(made.estimate_id, o.id);
   console.log('   Lines in HCP after pricing: ' + after.map(l => `${l.name} ${l.quantity} x $${(Number(l.unit_price) / 100).toFixed(2)}`).join(' | '));
-  const main = after.filter(l => l.name !== ES_MAT_LINE_)[0], mat = after.filter(l => l.name === ES_MAT_LINE_)[0];
-  const rates = esRates_();
-  console.log((main && Number(main.unit_price) === rates.labor_rate && Number(main.quantity) === 2 ? 'PASS' : 'FAIL') + ' labor line priced at 2 tech hours');
-  console.log((mat && Number(mat.unit_price) === 2500 ? 'PASS' : 'FAIL') + ' materials line priced at $25.00');
-  console.log((main && String(main.description || '') === wording ? 'PASS' : 'FAIL') + ' wording unchanged by pricing');
-  console.log((after.length === o.lines.length ? 'PASS' : 'FAIL') + ' no line lost or doubled (' + o.lines.length + ' before, ' + after.length + ' after)');
+  const rates = esRates_(), want = 2 * rates.labor_rate + 2500;
+  console.log((o.lines.length === 1 && Number(o.lines[0].unit_price) === 0 ? 'PASS' : 'FAIL') + ' write-up saved as one line with no price');
+  console.log((after.length === 1 && Number(after[0].unit_price) === want && Number(after[0].quantity) === 1 ? 'PASS' : 'FAIL') + ' one line, one price for the job: $' + (want / 100).toFixed(2));
+  console.log((after[0] && String(after[0].description || '') === wording ? 'PASS' : 'FAIL') + ' wording unchanged by pricing');
+  console.log((after[0] && after[0].id === o.lines[0].id ? 'PASS' : 'FAIL') + ' same line updated, none added or lost');
   console.log('Archive Estimate ' + made.estimate_number + ' in HCP when you\'ve looked at it. Check there that the private notes are NOT on the customer view.');
 }

@@ -347,6 +347,7 @@
     w._addons = o.addons || [];
     // Pricing: its own panel, saved separately from the wording above.
     var det = el("details", "pricing"); det.appendChild(el("summary", null, "Pricing (now or later)"));
+    det.appendChild(el("div", "hint", "For working out the job price. The customer only sees the total."));
     var labor = o.labor || (o.hours ? { mode: "hours", techs: o.techs || 1, hours: o.hours } : { mode: "" });
     var panel = pricingPanel({ labor: labor, materials: o.materials || [], services: o.services || [] }, function () { if (!S.modeChosen) setSaveMode(true, true); });
     det.appendChild(panel.el); w.appendChild(det);
@@ -528,7 +529,7 @@
   function setSaveMode(priced, auto) {
     S.priced = !!priced; if (!auto) S.modeChosen = true; else if (!priced) S.modeChosen = false;
     [].forEach.call($("saveMode").children, function (b) { b.setAttribute("aria-pressed", String((b.dataset.priced === "1") === S.priced)); });
-    $("saveModeHint").textContent = S.priced ? "The prices in each Pricing panel go on the draft. Anything without a price is flagged for the office."
+    $("saveModeHint").textContent = S.priced ? "The customer sees one price per job: labor and materials added together, never listed. Anything without a price is flagged for the office."
                                              : "The work is typed up in HCP with no prices. It goes on the Needs pricing list and the office is emailed.";
     resetSubmit();
   }

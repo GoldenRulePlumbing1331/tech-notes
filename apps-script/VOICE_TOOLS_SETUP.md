@@ -493,7 +493,8 @@ saved separately:
    alone). HO Supplied always carries the equipment disclaimer. The rules live in `ES_RULES_` in `hcp_estimate.gs`;
    the `ESTIMATE_STYLE` script property adds house rules without a code change.
 2. **Pricing** (its own panel under each option, and its own save).
-   - Labor: techs × hours at the labor rate, or a flat price (typed, or picked from the flat rate book).
+   - Labor: techs × hours at the labor rate, or a flat price (typed, or picked from the flat rate book). Used to work
+     out the job price; it is not shown to the customer.
    - Materials: the tech **names** them. Each one is looked up in the HCP **material** price book and the matches are
      shown; the tech taps the right one or "Not in the price book". Nothing is priced on a guess, and a price always
      comes from the book on the server, never from the phone. A part that isn't in the book stays unpriced and is
@@ -506,12 +507,13 @@ saved separately:
 
 **Write-up now, price later.** "Write-up only, price later" saves the draft to HCP with $0 lines, so the work is typed
 up on site even when the price isn't settled. It goes on the **Needs pricing** list at the top of the Estimate page
-and the office is emailed (`PRICING_ALERT_TO`). Anyone opens it from that list later, prices it, and the prices go
-onto the same lines in HCP — the wording isn't touched. "Priced in HCP: take it off the list" clears one that was
+and the office is emailed (`PRICING_ALERT_TO`). Anyone opens it from that list later, prices it, and the job price goes
+onto the same line in HCP — the wording isn't touched. "Priced in HCP: take it off the list" clears one that was
 priced in HCP instead. Entries drop off by themselves after 60 days.
 
-**In HCP** each option is two lines: line 1 is the title with the write-up as its description (priced as tech-hours ×
-rate, or flat); line 2 is "Materials" (the confirmed materials added up) when any were named.
+**In HCP** each option is ONE line: the title, with the write-up as its description, quantity 1, at one price for the
+job. The customer never sees labor, hours, a rate or materials on their own (TJ, Dec 7). The breakdown — tech-hours,
+each material and its book price, cost, margin — is in the option's private note.
 
 **HCP API notes**
 - HCP has no API for Tasks (checked Dec 7), so "needs pricing" is the page's own list plus the email, not an HCP task.
@@ -528,7 +530,7 @@ rate, or flat); line 2 is "Materials" (the confirmed materials added up) when an
 2. Run `verifyAccess()` — now also reads the material price book and prints a few sample matches.
 3. Run `testPricingAlert()` once — Google asks for permission to send email (new for this project), then a test email
    arrives.
-4. Run `testWriteupThenPrice()` — makes ONE real draft on "Test Customer", unpriced, prices it, and checks the lines
+4. Run `testWriteupThenPrice()` — makes ONE real draft on "Test Customer", unpriced, prices it, and checks the line
    (PASS/FAIL in the log). Look at it in HCP: the private notes must not be on the customer view. Archive it.
 5. Deploy → Manage deployments → edit → **New version**.
 
