@@ -80,7 +80,7 @@ ctx.__hcp = fakeHcp;
 ctx.__ai = (system, user) => { aiCalls.push({ system, user }); return replyFn ? replyFn(system, user) : reply; };
 vm.runInContext(fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
   "\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
-  "this.t = { esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_ };", ctx);
+  "this.t = { esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, esNote_, esWhoNote_ };", ctx);
 const t = ctx.t;
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
@@ -140,7 +140,7 @@ ok("write-up only: one line for the job, no price", L.length === 1 && L[0].unit_
 ok("write-up only: customer line holds the description and the action lines, nothing internal", /^Golden Rule will remove[\s\S]*\n\nRemove and dispose of existing toilet\n[\s\S]*Test and cleanup$/.test(L[0].description) && !/Flange|margin|cost|hour|\$/i.test(L[0].description), L[0].description);
 ok("write-up only: the estimate's private note says it needs pricing and holds the tech's note", /NEEDS PRICING/.test(e.note) && /Flange looked rough/.test(e.note));
 let n = notes.filter(x => x.est === e.id)[0];
-ok("write-up only: itemized materials and what was said go to the option's private note", n && /NEEDS PRICING: labor, 2 materials/.test(n.content) && /2 x 1\/2 x 3\/8 Quarter Turn Angle Stop \[555111\]: our cost \$7\.60 each, marked up \$18\.50 each/.test(n.content) && /1 tech x 2 hr/.test(n.content) && /Possible add ons/.test(n.content), n && n.content);
+ok("write-up only: itemized materials and what was said go to the option's private note", n && /NEEDS PRICING: labor, 2 materials/.test(n.content) && / \n• 2 × 1\/2 x 3\/8 Quarter Turn Angle Stop \[555111\] · marked up \$18\.50 ea · our cost \$7\.60 ea \n/.test(n.content) && / \nLABOR: said on site, not priced yet: 1 tech × 2 hr \n/.test(n.content) && / \n \nSHORT VERSION: .* \nPOSSIBLE ADD ONS/.test(n.content), n && n.content);
 let pend = t.esPending_();
 ok("write-up only: on the needs pricing list", pend.length === 1 && pend[0].id === e.id && pend[0].customer === "DoeJohn" && pend[0].options[0].needs.join() === "labor,2 materials", pend);
 ok("write-up only: the office is emailed, with no prices in it", mail.length === 1 && mail[0].to === "office@example.com" && /needs pricing: DoeJohn/.test(mail[0].subject) && /Kyle Hunt saved an estimate write-up/.test(mail[0].body) && /app\/estimates\/est_/.test(mail[0].body) && /Flange looked rough/.test(mail[0].body), mail[0]);
@@ -162,7 +162,7 @@ ok("price later: materials come from the book whatever the phone sent; cost is t
 ok("price later: the same line sent back with its id, wording untouched, nothing added", put && put.body.line_items.length === 1 && put.body.line_items.every(li => li.id) && L.map(l => l.id).join() === lineIds && L[0].description === wording && !/Materials|Labor/.test(L.map(l => l.name).join()));
 ok("price later: off the list once fully priced, and no second email", t.esPending_().length === 0 && mail.length === 1 && r.done === true && /off the needs pricing list/.test(r.message), r.message);
 n = notes.filter(x => x.est === waitingId).slice(-2);
-ok("price later: margin and who priced it go to the private note", /Priced by TJ Lasco/.test(n[0].content) && /Price \$346\.00, cost \$218\.30, margin 36\.9%/.test(n[0].content) && /Note from TJ Lasco: Priced at the shop/.test(n[1].content), n.map(x => x.content));
+ok("price later: margin and who priced it go to the private note", /Priced by TJ Lasco/.test(n[0].content) && / \n \nPRICE \$346\.00 · COST \$218\.30 · MARGIN 36\.9% \n \nLABOR: 1 tech × 2 hr at \$150\.00 = \$300\.00 \nMATERIALS: marked up \$46\.00 · our cost \$18\.30 \n/.test(n[0].content) && n[1].content === "NOTE FROM TJ Lasco: Priced at the shop." , n.map(x => x.content));
 
 /* ---- save with prices now ---- */
 mail.length = 0;
@@ -174,7 +174,7 @@ r = t.esCreate_({ req_id: "r3", customer_id: "c1", address_id: "a1", estimate: {
 e = lastEst(); L = e.options[0].lines; pend = t.esPending_();
 ok("priced now, one part not in the book: the rest is priced, the part is flagged, not guessed", r.ok && L.length === 1 && L[0].unit_price === 15000 + 900 && pend.length === 1 && pend[0].options[0].needs.join() === "1 material" && mail.length === 1 && /garbage disposal 1\/2 hp \(not in the price book\)/.test(mail[0].body) && /still needs 1 material/.test(r.message), [r.message, pend]);
 n = notes.filter(x => x.est === e.id)[0];
-ok("margin worked out from the book cost and the loaded labor cost", /Price \$159\.00, cost \$103\.10, margin 35\.2%\./.test(n.content), n.content);
+ok("margin worked out from the book cost and the loaded labor cost", /PRICE \$159\.00 · COST \$103\.10 · MARGIN 35\.2% \n/.test(n.content), n.content);
 d = t.esDraft_(e.id);
 r = t.esPriceIt_({ estimate_id: e.id, options: [{ id: d.options[0].id, labor: { mode: "" }, materials: [{ name: "wax ring", qty: 1, uuid: "m6" }, { name: "garbage disposal 1/2 hp", qty: 1, uuid: "none", typed: 18900 }] }] }, "TJ Lasco");
 L = EST[e.id].options[0].lines;
@@ -189,7 +189,7 @@ ok("HO supplied option carries the disclaimer on the customer line", /Golden Rul
 
 r = t.esCreate_({ req_id: "r6", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ title: "Tankless Water Heater Replacement", labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ said: "navien", name: "Navien tankless", qty: 1, uuid: "m8" }] })] } }, "Kyle Hunt");
 n = notes.filter(x => x.est === lastEst().id)[0];
-ok("under the 30% floor is called out with the price that clears it", r.ok && /margin 11\.6% \(UNDER the 30% floor; \$2,715\.00 clears it\)/.test(n.content), n.content);
+ok("under the 30% floor is called out with the price that clears it", r.ok && /MARGIN 11\.6% \n⚠️ UNDER the 30% floor: \$2,715\.00 clears it \n/.test(n.content), n.content);
 
 /* ---- list housekeeping ---- */
 store.PRICING_ALERT_TO = "none";
@@ -274,6 +274,13 @@ EST.hcp_two = { id: "hcp_two", estimate_number: "2383", customer: { id: "c1", fi
 r = t.esCreate_({ req_id: "r13", customer_id: "c1", estimate_id: "hcp_two", estimate: { priced: false, options: [optIn({ title: "Good" }), optIn({ title: "Better" })] } }, "Kyle Hunt");
 ok("two options onto an estimate with one empty option: first fills it, second is added, both wait for pricing", r.ok && EST.hcp_two.options.length === 2 && EST.hcp_two.options[0].id === "optF" && EST.hcp_two.options[0].lines[0].name === "Good (GR Supplied)" && EST.hcp_two.options[1].name === "Better (GR Supplied)" && /written into Option #1, and 1 option\(s\) added/.test(r.message) && t.esPending_().filter(x => x.id === "hcp_two")[0].options.map(x => x.id).join() === "optF," + EST.hcp_two.options[1].id, r.message || r.error);
 t.esDismiss_("hcp_made", "test"); t.esDismiss_("hcp_two", "test");
+
+/* ---- one job is one option; notes are laid out in lines HCP keeps ---- */
+aiCalls = [];
+t.esParse_("replace supply lines 14 lavatory 2 toilet braided washer hoses max 3 hours", "new");
+ok("write-up prompt: one option unless the tech asks for more, and office notes come as short points", /ONE option is the default/.test(aiCalls[0].system) && /Never split a list of items into options on your own/.test(aiCalls[0].system) && /ONE PER LINE, at most 4 lines/.test(aiCalls[0].system));
+ok("a note with several points: one per line, in the plain lines HCP keeps", t.esWhoNote_("Kyle Hunt", "Confirm who supplies the hoses\n- Dryer: unit or only its hose?\n\n• Check stop access") === "NOTE FROM Kyle Hunt \n• Confirm who supplies the hoses \n• Dryer: unit or only its hose? \n• Check stop access");
+ok("a long note is cut at a whole line, never mid line", (() => { const n = t.esNote_(["A".repeat(1200), "B".repeat(1200), "C".repeat(1200)]); return n === "A".repeat(1200) + " \n" + "B".repeat(1200); })());
 
 /* ---- rewrite ---- */
 reply = JSON.stringify({ title: "Toilet Replacement (HO Supplied)", supply: "HO", description: "Golden Rule will replace the toilet. Tested for leaks.", lines: ["Remove toilet", "Set toilet", "Test and cleanup"], condensed: "Replace toilet.", conditions: "" });

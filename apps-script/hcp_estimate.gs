@@ -217,6 +217,8 @@ const ES_RULES_ = [
   '- When the repair method can only be chosen once the work is opened up, write one entry that covers both outcomes with conditional wording such as "where conditions allow" and "if required".',
   '- Use the details the technician gave (brand, model, size) directly in the lines.',
   '- Do not list every fitting. Name only the materials worth calling out and use "as required" for small parts.',
+  '- ONE option is the default. Everything the technician lists for the visit is one job and ONE option, even when it covers several fixtures, rooms, counts or kinds of material. Example: "14 lavatory supply lines, 2 toilet supply lines, braided washer hoses" is ONE option titled for the whole job, and its description, lines and materials cover all of it.',
+  '- Write more than one option ONLY when the technician asks for it: "option one / option two", "or we could", "alternatively", "price these separately", "separate estimate for", or both a GR supplied and an HO supplied version. Never split a list of items into options on your own.',
   '- GR supplied and HO supplied are separate variants of the same job: if the technician asks for both, write two options.',
   '- Two ways to fix the same problem are two full options.',
   '- Water heater repairs: a unit 6 years or older carries a resealing disclaimer; 8 years or older carries a strong recommendation against direct repair.',
@@ -305,8 +307,8 @@ function esPrompt_(jf) {
     '  job_type, business_unit   (best fit from the lists below, exact spelling, or "")',
     '  estimate_number (digits, ONLY if the technician said this goes on an existing estimate by its number, e.g. "add this to estimate 2224"; otherwise "")',
     '  visit_date, visit_time    (only if an estimate VISIT is scheduled: YYYY-MM-DD and HH:MM 24-hour)',
-    '  message         (customer facing; "" unless the technician describes several separate jobs on one estimate, then exactly: ' + JSON.stringify(ES_MULTI_JOB_) + ')',
-    '  private_notes   (what the technician said that is for the office only: pricing doubts, things to verify, access notes. Never customer wording. "" if none.)',
+    '  message         (customer facing; "" unless the technician asked for several separately priced jobs on one estimate, then exactly: ' + JSON.stringify(ES_MULTI_JOB_) + ')',
+    '  private_notes   (for the office only: things to verify, pricing doubts, access notes. Short points, ONE PER LINE, at most 4 lines, each under 15 words, no lead in and no restating the job. Example: "Confirm who supplies the hoses\nDryer: replacing the unit or only its hose?". Never customer wording. "" if none.)',
     '  photo_details   (ONLY when photos are attached: what is clearly readable in them that matters for the job: brand, model number, serial number, size or capacity, fuel, manufacture date, pipe material. One short line per photo that shows something. "" when there are no photos or nothing is readable.)',
     '  options: [ { "title": "", "supply": "GR"|"HO"|"LABOR", "description": "", "lines": [""], "condensed": "", "conditions": "",',
     '               "materials": [ { "said": "", "name": "", "qty": 1 } ], "hours": null, "techs": null, "service": "", "addons": [""] } ]',
@@ -872,34 +874,64 @@ function esHcpLines_(opt, priced, rates) {
   return [{ name: esFullTitle_(opt.title, opt.supply), description: esDescText_(opt), quantity: 1, unit_price: priced ? g.sell : 0, unit_cost: priced ? g.cost : 0 }];
 }
 
-/** The private note that goes on each option: everything internal, nothing the customer sees. */
+/**
+ * HCP shows an estimate note in two places, and they treat line breaks differently (checked Dec 7 on Test Customer #2383):
+ *   - the Notes list ("Show more") keeps plain newlines and would print a <br> as text;
+ *   - the Activity feed drops newlines and runs the lines together (it does that to notes typed in HCP too).
+ * So a note is plain lines, the way HCP stores its own, with blank lines between blocks. Each line also ends in a space
+ * and each block starts with a CAPS label, so the feed's run-together version still reads as separate parts.
+ */
+const ES_NOTE_BREAK_ = ' \n';
+function esNote_(lines, max) {
+  const flat = [].concat(lines).join('\n').replace(/\r\n?/g, '\n').split('\n').map(x => x.replace(/\s+$/, ''));
+  while (flat.length && !flat[flat.length - 1]) flat.pop();
+  let out = '';
+  for (const ln of flat) {                                         // never cut a line in half: stop at the last whole line that fits
+    const next = out ? out + ES_NOTE_BREAK_ + ln : ln;
+    if (next.length > (max || 2500)) break;
+    out = next;
+  }
+  return out || String(flat[0] || '').slice(0, max || 2500);
+}
+/** A private note typed (or drafted) for the office: who it's from, then one point per line. */
+function esWhoNote_(who, text) {
+  const pts = String(text || '').split(/\n+/).map(x => x.replace(/^[\s•*·-]+/, '').trim()).filter(Boolean);
+  return esNote_(pts.length > 1 ? [`NOTE FROM ${who}`].concat(pts.map(x => '• ' + x)) : [`NOTE FROM ${who}: ${pts[0] || ''}`]);
+}
+
+/** The private note that goes on each option: everything internal, nothing the customer sees. One fact per line, in blocks. */
 function esOptionNote_(opt, who, rates, priced, verb) {
-  const out = [`${verb} by ${who} from the Estimate page.`];
+  const out = [`${verb} by ${who} (Estimate page)`];
   const needs = esNeeds_(opt, priced);
-  if (needs.length) out.push('NEEDS PRICING: ' + needs.join(', ') + '.');
-  if (opt.condensed) out.push('Condensed: ' + opt.condensed);
-  const lab = opt.labor;
-  if (priced && lab.mode === 'hours') out.push(`Labor: ${lab.techs} tech${lab.techs > 1 ? 's' : ''} x ${esQty_(lab.hours)} hr = ${esQty_(esTechHours_(lab))} tech hours at ${esMoney_(rates.labor_rate)}.`);
-  else if (priced && lab.mode === 'flat') out.push(`Labor: flat ${esMoney_(lab.flat)}${lab.service ? ' (price book: ' + lab.service + ')' : ' (typed)'}.`);
-  else if (lab.mode === 'hours') out.push(`Labor said on site, not priced yet: ${lab.techs} tech${lab.techs > 1 ? 's' : ''} x ${esQty_(lab.hours)} hr.`);
-  else out.push('Labor: not priced.');
+  if (needs.length) out.push('⚠️ NEEDS PRICING: ' + needs.join(', '));
+  const g = esMargin_(opt, rates), x = '×';
+  if (priced && g.sell > 0) {
+    out.push('');
+    if (g.margin != null) {
+      out.push(`PRICE ${esMoney_(g.sell)} · COST ${esMoney_(g.cost)} · MARGIN ${(g.margin * 100).toFixed(1)}%`);
+      if (g.margin < rates.floor) out.push(`⚠️ UNDER the ${Math.round(rates.floor * 100)}% floor: ${esMoney_(g.floor_price)} clears it`);
+    } else out.push(`PRICE ${esMoney_(g.sell)} · margin not worked out (cost not known for every part)`);
+  }
+  out.push('');
+  const lab = opt.labor, crew = `${lab.techs} tech${lab.techs > 1 ? 's' : ''} ${x} ${esQty_(lab.hours)} hr`;
+  if (priced && lab.mode === 'hours') out.push(`LABOR: ${crew}${lab.techs > 1 ? ' = ' + esQty_(esTechHours_(lab)) + ' tech hours' : ''} at ${esMoney_(rates.labor_rate)} = ${esMoney_(g.labor_sell)}`);
+  else if (priced && lab.mode === 'flat') out.push(`LABOR: flat ${esMoney_(lab.flat)}${lab.service ? ' (price book: ' + lab.service + ')' : ' (typed)'}`);
+  else if (lab.mode === 'hours') out.push(`LABOR: said on site, not priced yet: ${crew}`);
+  else out.push('LABOR: not priced');
   if (opt.materials.length) {
-    out.push('Materials:');
+    out.push(priced && g.mat_sell > 0 ? `MATERIALS: marked up ${esMoney_(g.mat_sell)} · our cost ${esMoney_(g.mat_cost)}` : 'MATERIALS:');
     opt.materials.forEach(m => {
-      const what = m.src === 'book' ? `${m.book}${m.part ? ' [' + m.part + ']' : ''}: our cost ${esMoney_(m.cost)} each, marked up ${esMoney_(m.price)} each, price book, confirmed`
-                 : m.src === 'typed' ? `${m.name} ${esMoney_(m.price)} each, PRICE TYPED BY TECH (not in the price book)`
-                 : `${m.name}${m.said && m.said !== m.name ? ' ("' + m.said + '")' : ''}: ${m.nobook ? 'NOT IN THE PRICE BOOK' : 'not matched to the price book yet'}, no price`;
-      out.push(`  ${esQty_(m.qty)} x ${what}`);
+      const what = m.src === 'book' ? `${m.book}${m.part ? ' [' + m.part + ']' : ''} · marked up ${esMoney_(m.price)} ea · our cost ${esMoney_(m.cost)} ea`
+                 : m.src === 'typed' ? `${m.name} · ${esMoney_(m.price)} ea · PRICE TYPED BY TECH (not in the price book, no cost)`
+                 : `${m.name}${m.said && m.said !== m.name ? ' ("' + m.said + '")' : ''} · ${m.nobook ? 'NOT IN THE PRICE BOOK' : 'not matched to the price book yet'}, no price`;
+      out.push(`• ${esQty_(m.qty)} ${x} ${what}`);
     });
   }
-  if (priced) {
-    const g = esMargin_(opt, rates);
-    if (g.mat_sell > 0) out.push(`Materials: our cost ${esMoney_(g.mat_cost)}, marked up ${esMoney_(g.mat_sell)}` + (opt.materials.some(m => m.src === 'typed') ? ' (typed prices counted with no cost).' : '.'));
-    if (g.margin != null) out.push(`Price ${esMoney_(g.sell)}, cost ${esMoney_(g.cost)}, margin ${(g.margin * 100).toFixed(1)}%` + (g.margin < rates.floor ? ` (UNDER the ${Math.round(rates.floor * 100)}% floor; ${esMoney_(g.floor_price)} clears it).` : '.'));
-    else if (g.sell > 0) out.push(`Price ${esMoney_(g.sell)}. Margin not worked out (cost not known for every part of it).`);
-  }
-  if ((opt.addons || []).length) out.push('Possible add ons (not included): ' + opt.addons.join('; ') + '.');
-  return out.join('\n').slice(0, 2500);
+  const tail = [];
+  if (opt.condensed) tail.push('SHORT VERSION: ' + opt.condensed);
+  if ((opt.addons || []).length) tail.push('POSSIBLE ADD ONS (not included): ' + opt.addons.join('; '));
+  if (tail.length) { out.push(''); tail.forEach(t => out.push(t)); }
+  return esNote_(out);
 }
 
 /** The page's estimate → the options as this script works with them, the HCP body for each, and whether prices go in now. */
@@ -1126,7 +1158,7 @@ function esCreateLocked_(p, who) {
   const body = { customer_id: cust.id, address_id: addressId, options: built.hcp };
   if (est.message) body.message = String(est.message).trim().slice(0, 600);
   const unpriced = built.opts.some(o => esNeeds_(o, built.priced).length);
-  body.note = `Drafted by ${who} from the Estimate page.` + (unpriced ? '\nNEEDS PRICING: do not send until every line has a price.' : '') + (privateNote ? '\n' + privateNote : '');
+  body.note = esNote_([`Drafted by ${who} (Estimate page)`].concat(unpriced ? ['⚠️ NEEDS PRICING: do not send until every line has a price'] : []).concat(privateNote ? ['', esWhoNote_(who, privateNote).split(ES_NOTE_BREAK_).join('\n')] : []));
   if (emp) body.assigned_employee_ids = [emp.id];
   let when = '';
   if (est.visit_date && /^\d{4}-\d{2}-\d{2}$/.test(est.visit_date) && est.visit_time && /^\d{2}:\d{2}$/.test(est.visit_time)) {
@@ -1235,7 +1267,7 @@ function esAddOptions_(p, who) {
   const custName = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || '';
   const after = esAfterSave_(target.id, target.estimate_number, saved, built, custName, esAddrText_(target.address || {}), who, privateNote);
   if (privateNote && saved[0] && saved[0].id) {
-    try { hcp_('post', `/estimates/${encodeURIComponent(target.id)}/options/${encodeURIComponent(saved[0].id)}/notes`, { content: `Note from ${who}: ${privateNote}` }); } catch (_) {}
+    try { hcp_('post', `/estimates/${encodeURIComponent(target.id)}/options/${encodeURIComponent(saved[0].id)}/notes`, { content: esWhoNote_(who, privateNote) }); } catch (_) {}
   }
   const num = target.estimate_number || '';
   const head = filled.length === saved.length ? `✅ Written into ${filled.join(', ')} on Estimate ${num}.`
@@ -1369,7 +1401,7 @@ function esPriceIt_(p, who) {
     if (needs.length) left.push(Object.assign({}, eo, { labor: opt.labor, lp: !!opt.labor.mode, materials: opt.materials, needs: needs }));
   });
   const note = String(p.private_notes || '').trim().slice(0, 1000);
-  if (note && entry.options[0]) { try { hcp_('post', `/estimates/${encodeURIComponent(id)}/options/${encodeURIComponent(entry.options[0].id)}/notes`, { content: `Note from ${who}: ${note}` }); } catch (_) {} }
+  if (note && entry.options[0]) { try { hcp_('post', `/estimates/${encodeURIComponent(id)}/options/${encodeURIComponent(entry.options[0].id)}/notes`, { content: esWhoNote_(who, note) }); } catch (_) {} }
   if (left.length) esNpPut_(Object.assign({}, entry, { options: left })); else esNpDrop_(id);
   console.log(`estimate priced: ${entry.number || id} by ${who}; ${changed} option(s) changed; ${left.length} still waiting`);
   if (!changed) return { ok: false, error: msgs.join('\n') || 'Nothing was priced.', pending: esPending_() };
@@ -1947,4 +1979,70 @@ function probeOptionFields() {
   const all = JSON.stringify(back);
   console.log('PROBE texts HCP kept anywhere on the estimate: ' + ((all.match(/PROBE-[A-M]/g) || []).filter((x, i, a) => a.indexOf(x) === i).join(', ') || 'none'));
   console.log(`Open Estimate ${back.estimate_number} in HCP → each option → pencil: is anything in "Option description"? Then archive it.`);
+}
+
+/**
+ * Run from the editor. READ-ONLY: shows what HCP has for one estimate's options — which ones this script would treat
+ * as empty (and so write into) and what the line item read returns for each. Set the estimate number below.
+ */
+function checkEstimateOptions() {
+  const NUMBER = '2380';
+  const hit = esFindEstimate_(NUMBER);
+  if (!hit) { console.log('No estimate ' + NUMBER); return; }
+  const est = hcp_('get', '/estimates/' + encodeURIComponent(hit.id));
+  console.log(`Estimate ${est.estimate_number} (${est.work_status}): ${(est.options || []).length} option(s)`);
+  (est.options || []).forEach((o, i) => {
+    const res = UrlFetchApp.fetch(ES.BASE + `/estimates/${encodeURIComponent(est.id)}/options/${encodeURIComponent(o.id)}/line_items?page=1&page_size=100`,
+      { method: 'get', headers: { Authorization: 'Token ' + apiKey_(), Accept: 'application/json' }, muteHttpExceptions: true });
+    console.log(`${i + 1}. "${o.name}" id ${o.id} · number ${o.option_number} · status ${o.status} · approval ${o.approval_status} · total ${o.total_amount}\n   line_items → ${res.getResponseCode()} ${res.getContentText().slice(0, 260).replace(/\s+/g, ' ')}`);
+  });
+  console.log('Treated as empty: ' + (esEmptyOptions_(est).map(o => `"${o.name}" ${o.id}`).join(', ') || 'none'));
+}
+
+/**
+ * Run from the editor. HCP's activity feed runs a note's lines together. This adds ONE note to the newest estimate on
+ * the dummy "Test Customer" with every kind of line break in it, so we can see in HCP which (if any) it keeps.
+ */
+function probeNoteBreaks() {
+  const found = hcp_('get', '/customers?q=' + encodeURIComponent('Test Customer') + '&page_size=10').customers || [];
+  const cust = found.filter(c => /test/i.test([c.first_name, c.last_name, c.company].join(' ')) && (c.addresses || []).some(a => /1319 pottstown/i.test(a.street || '')))[0];
+  if (!cust) { console.log('❌ No Test Customer. Nothing was touched.'); return; }
+  const est = (hcp_('get', `/estimates?customer_id=${encodeURIComponent(cust.id)}&page_size=5&sort_by=created_at&sort_direction=desc`).estimates || []).filter(e => e.customer && e.customer.id === cust.id && (e.options || []).length)[0];
+  if (!est) { console.log('❌ No estimate on Test Customer.'); return; }
+  const o = est.options[0];
+  const C = String.fromCharCode;
+  const content = 'BREAKPROBE A1 newline\nA2 two newlines\n\nA3 crlf\r\nA4 cr\rA5 br<br>A6 br-slash<br/>A7 ls' + C(0x2028) + 'A8 ps' + C(0x2029) + 'A9 vt' + C(11) + 'A10 nel' + C(0x85) + 'A11 tab\tA12 p<p>A13</p>A14 em' + C(0x2003) + 'space A15 nbsp' + C(160) + C(160) + C(160) + C(160) + 'x4 A16 bullet ' + C(0x2022) + ' A17 end';
+  const r = hcp_('post', `/estimates/${encodeURIComponent(est.id)}/options/${encodeURIComponent(o.id)}/notes`, { content: content });
+  console.log(`Note added to Estimate ${est.estimate_number}, option "${o.name}" (${o.id}). Stored as: ` + JSON.stringify(r.content || r).slice(0, 600));
+}
+
+/**
+ * Run from the editor. READ-ONLY. Looks at notes people typed in HCP (recent jobs and estimates) to see how HCP itself
+ * stores a line break: as a newline or as <br>. That says whether <br> in our notes is what every HCP screen expects.
+ */
+function scanNoteBreaks() {
+  const tally = { notes: 0, ours: 0, br: 0, nl: 0 }, samples = [];
+  const look = c => {
+    c = String(c || ''); if (!c) return;
+    tally.notes++;
+    if (/Estimate page|voice page|voice,|BREAKPROBE|API test|^📝|Job Clock|Dispatch \(/.test(c)) { tally.ours++; return; }
+    const hasBr = /<br\s*\/?>/i.test(c), hasNl = /\n/.test(c);
+    if (hasBr) tally.br++;
+    if (hasNl) tally.nl++;
+    if ((hasBr || hasNl) && samples.length < 6) { const i = c.search(/<br\s*\/?>|\n/); samples.push(JSON.stringify(c.slice(Math.max(0, i - 10), i + 14))); }
+  };
+  for (let page = 1; page <= 3; page++) {
+    const r = hcp_('get', `/jobs?page=${page}&page_size=100&sort_by=created_at&sort_direction=desc`);
+    (r.jobs || []).forEach(j => (j.notes || []).forEach(n => look(n.content)));
+    if (page >= (r.total_pages || 0)) break;
+  }
+  const jobs = Object.assign({}, tally);
+  for (let page = 1; page <= 2; page++) {
+    const r = hcp_('get', `/estimates?page=${page}&page_size=100&sort_by=created_at&sort_direction=desc`);
+    (r.estimates || []).forEach(e => (e.options || []).forEach(o => (o.notes || []).forEach(n => look(n.content))));
+    if (page >= (r.total_pages || 0)) break;
+  }
+  console.log(`Jobs: ${jobs.notes} notes read. Jobs + estimates: ${tally.notes} notes, ${tally.ours} written by our tools (skipped).`);
+  console.log(`Typed in HCP with a line break stored as <br>: ${tally.br}. Stored as a plain newline: ${tally.nl}.`);
+  console.log('Around the break: ' + (samples.join('  |  ') || 'no multi line notes found'));
 }

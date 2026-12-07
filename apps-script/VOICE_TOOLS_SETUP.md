@@ -582,3 +582,25 @@ Checked on Test Customer (#1224, #2383) and in HCP's own "Edit option" box (penc
 - Editor checks: `testFillEmptyOption()` (writes into an empty option on Test Customer) and `probeOptionFields()`
   (what HCP keeps of a description / rename sent through the API). Both only touch Test Customer and send no email.
 - Test estimates to archive on Test Customer: #2378, #2379, #2383; #1224 has a $150 test line in its Option #1.
+
+## Estimate — one option per job, and notes HCP can show (2026-12-07, 5 PM)
+
+- **One option unless the tech asks for more.** A list of items ("14 lavatory supply lines, 2 toilet supply lines, braided
+  washer hoses, max 3 hours") is one job and one option; the tool used to split it into three (seen on #2380). More than
+  one option now needs the tech to say so: "option one / option two", "or we could", "price these separately", or both
+  GR and HO supplied versions.
+- **An option someone already typed into is left alone.** #2380's Option #1 was not empty (a line with the rough scope had
+  been typed in HCP), so the write-up was added beside it. Only an option with no line items is filled.
+- **Private notes are laid out in blocks.** First line: who and (if anything is missing) NEEDS PRICING. Then
+  `PRICE · COST · MARGIN`, then `LABOR:`, then `MATERIALS:` with one `•` line per part (marked up and our cost), then
+  `SHORT VERSION:` and `POSSIBLE ADD ONS`. Office notes drafted from the dictation are short points, one per line, under
+  `NOTE FROM <tech>`.
+- **How HCP shows an estimate note (checked on Test Customer #2383):** the Notes list ("Show more") keeps plain newlines;
+  the Activity feed drops them and runs the note together (it does that to notes typed in HCP too — 230 of the last ~470
+  human notes have plain newlines, none use `<br>`). `<br>` renders as a break in the feed but prints as text in the
+  Notes list, so it is NOT used. Each line ends in a space and each block starts with a CAPS label, so the feed's
+  run-together copy still reads as separate parts.
+- Editor checks added: `checkEstimateOptions()` (read-only: what HCP has for one estimate's options),
+  `probeNoteBreaks()` and `scanNoteBreaks()` (how HCP stores and shows line breaks in notes).
+- Test Customer #2383 now carries the probe options and notes from these checks (two of the notes show `<br>` as text,
+  from the five minutes that format was live). Archive it with #2378 and #2379.
