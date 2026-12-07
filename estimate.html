@@ -24,7 +24,7 @@
   .opt .head input { font-weight: 700; font-size: 17px; }
   .opt label, .pr label { font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
   .opt .seg, .pr .seg { margin-bottom: 4px; }
-  .opt .seg button, .pr .seg button, #saveMode button { padding: 9px 4px; font-size: 14px; }
+  .opt .seg button, .pr .seg button, #saveMode button, #custMode button { padding: 9px 4px; font-size: 14px; }
   .x { flex: none; width: 40px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font: 700 18px/1 inherit; cursor: pointer; }
   .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
   .total { text-align: right; font-weight: 700; margin-top: 8px; }
@@ -95,10 +95,15 @@
 
 <!-- 1. Talk -->
 <div class="card">
-  <div class="seg" role="group" aria-label="Customer type">
+  <div class="seg" id="custMode" role="group" aria-label="Customer type">
     <button data-mode="auto" aria-pressed="true">Find for me</button>
     <button data-mode="repeat" aria-pressed="false">Repeat</button>
     <button data-mode="new" aria-pressed="false">New</button>
+    <button data-mode="estimate" aria-pressed="false">Estimate #</button>
+  </div>
+  <div class="hidden" id="estNumWrap" style="margin-bottom:12px">
+    <label for="estNum">Estimate number</label>
+    <input id="estNum" inputmode="numeric" autocomplete="off" placeholder="e.g. 2378" enterkeyhint="done">
   </div>
   <button class="mic" id="micMain">
     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>
@@ -115,7 +120,7 @@
   <h2 id="matchTitle">Pick the customer</h2>
   <div id="matchList"></div>
   <div class="row" style="margin-top:6px">
-    <input id="searchBox" placeholder="Search name, phone, or address" autocomplete="off" enterkeyhint="search">
+    <input id="searchBox" placeholder="Name, phone, address, or estimate #" autocomplete="off" enterkeyhint="search">
     <button class="btn" id="searchGo" style="width:auto;margin:0;padding:0 16px">Search</button>
   </div>
   <button class="btn" id="goNew">None of these — new customer</button>
@@ -247,14 +252,18 @@
   var HINTS = {
     auto: "Say who the customer is (name, phone, or address), the work, who supplies the material, and the materials by name. We’ll look them up and write it up.",
     repeat: "Say their name, phone, or address, then the work, who supplies the material, and the materials by name.",
-    "new": "Say first and last name, phone, email, address, then the work, who supplies the material, and the materials by name. Skips the lookup."
+    "new": "Say first and last name, phone, email, address, then the work, who supplies the material, and the materials by name. Skips the lookup.",
+    estimate: "Type the estimate number, then say the work, who supplies the material, and the materials by name. No customer lookup: the write-up is added to that estimate as a new option."
   };
   function setMode(m) {
     S.mode = m;
-    Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function (b) { b.setAttribute("aria-pressed", b.dataset.mode === m); });
+    Array.prototype.forEach.call($("custMode").children, function (b) { b.setAttribute("aria-pressed", b.dataset.mode === m); });
     $("modeHint").textContent = HINTS[m];
+    show($("estNumWrap"), m === "estimate");
   }
-  Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function (b) { b.onclick = function () { setMode(b.dataset.mode); }; });
+  Array.prototype.forEach.call($("custMode").children, function (b) { b.onclick = function () { setMode(b.dataset.mode); if (b.dataset.mode === "estimate") $("estNum").focus(); }; });
+  // "#2224", "est 2224", "2224-2" → "2224"; "" when it isn't an estimate number.
+  function estNumber(v) { var m = /^(?:#|est(?:imate)?\.?\s*(?:number|no\.?|#)?\s*)?(\d{1,7})(?:\s*-\s*\d+)?$/i.exec(String(v || "").trim()); return m ? String(Number(m[1])) : ""; }
   setMode("auto");
 
   // ---------- speech + draft (what's dictated stays on the phone until the estimate is created) ----------
@@ -273,18 +282,26 @@
   function runParse() {
     var text = $("heard").value.trim();
     if (busy) return;
-    if (!text) { say("talkMsg", "Tap the mic and describe the customer and the work.", "err"); return; }
+    if (!text) { say("talkMsg", S.mode === "estimate" ? "Tap the mic and describe the work." : "Tap the mic and describe the customer and the work.", "err"); return; }
+    var num = S.mode === "estimate" ? estNumber($("estNum").value) : "";
+    if (S.mode === "estimate" && !num) { $("estNum").classList.add("missing"); say("talkMsg", "Type the estimate number first.", "err"); $("estNum").focus(); return; }
+    $("estNum").classList.remove("missing");
     busy = true; $("lookup").disabled = true;
-    say("talkMsg", "Writing it up, matching the materials to the price book and looking up the customer… (15–30 seconds)", "busy");
+    say("talkMsg", "Writing it up, matching the materials to the price book and looking up the " + (num ? "estimate" : "customer") + "… (15–30 seconds)", "busy");
     show($("matchCard"), false); show($("confirmCard"), false);
-    api("parse", { text: text, mode: S.mode }, { timeout: 150000 }).then(function (r) {
+    api("parse", { text: text, mode: S.mode, estimate_number: num }, { timeout: 150000 }).then(function (r) {
       busy = false; $("lookup").disabled = false;
       if (!r.ok) { say("talkMsg", "❌ " + r.error, "err"); return; }
       S.fields = r.fields || {}; S.est = r.estimate || { options: [] };
       fillEstimate(S.est);
+      if (r.estimate_hit) { say("talkMsg", ""); $("matchList").innerHTML = ""; useEstimate(r.estimate_hit); return; }
+      if (r.estimate_miss) {
+        say("talkMsg", "No estimate #" + r.estimate_miss + " found in HCP. Check the number, or look the customer up below.", "warn");
+        if (S.mode === "estimate") { renderMatches([], "No estimate #" + r.estimate_miss); return; }
+      }
       if (S.mode === "new") { say("talkMsg", ""); openNew(r.dupes || []); return; }
       var m = r.matches || [];
-      if (m.length) { say("talkMsg", ""); renderMatches(m, m.length === 1 ? "Is this the customer?" : "Pick the customer"); }
+      if (m.length) { if (!r.estimate_miss) say("talkMsg", ""); renderMatches(m, m.length === 1 ? "Is this the customer?" : "Pick the customer"); }
       else if (S.mode === "auto") { say("talkMsg", "No existing customer found — set up as a new customer below.", "warn"); openNew([]); }
       else { say("talkMsg", "No match found. Try saying their phone number, or switch to New.", "warn"); renderMatches([], "No match found"); }
     });
@@ -557,15 +574,45 @@
     show($("matchCard"), true); show($("confirmCard"), false);
     $("matchCard").scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  // An estimate found by its number: shown like a customer match; tapping it uses its customer and adds to that estimate.
+  function estimateButton(e) {
+    var b = el("button", "match"); b.type = "button";
+    var name = el("b", null, "Estimate #" + e.number); name.appendChild(el("span", "tag", e.closed ? e.status : "Add to this estimate")); b.appendChild(name);
+    b.appendChild(el("span", null, [(e.customer && e.customer.display_name) || "No customer", e.address].filter(Boolean).join(" · ")));
+    b.appendChild(el("span", null, [e.created, e.options.length ? e.options.map(function (o) { return o.name + " " + money(o.total); }).join("; ") : "no options yet"].filter(Boolean).join(" · ")));
+    b.onclick = function () { useEstimate(e); };
+    return b;
+  }
+  function useEstimate(e) {
+    if (!e.customer || !e.customer.id) { say("talkMsg", "Estimate #" + e.number + " has no customer on it in HCP. Look the customer up instead.", "warn"); renderMatches([], "Pick the customer"); return; }
+    openExisting(e.customer, e);
+    var notes = [];
+    if (e.closed) notes.push("Estimate #" + e.number + " is " + e.status + " in HCP. HCP may not take a new option on it.");
+    if (e.waiting) notes.push("Estimate #" + e.number + " is also waiting on a price (Needs pricing, at the top).");
+    say("dupeMsg", notes.join("\n"), "warn");
+  }
   $("searchGo").onclick = function () {
     var q = $("searchBox").value.trim(); if (!q) return;
     $("searchGo").disabled = true;
+    var num = estNumber(q), bare = /^\d+$/.test(q);
+    if (num) {
+      api("estimate", { number: num }, { timeout: 90000 }).then(function (r) {
+        if (r.ok && r.estimate) { $("searchGo").disabled = false; var box = $("matchList"); $("matchTitle").textContent = "Estimate #" + r.estimate.number; box.innerHTML = ""; box.appendChild(estimateButton(r.estimate)); show($("matchCard"), true); show($("confirmCard"), false); return; }
+        if (!r.ok && !bare) { $("searchGo").disabled = false; $("matchTitle").textContent = "❌ " + r.error; return; }
+        if (!bare) { $("searchGo").disabled = false; renderMatches([], "No estimate #" + num + " in HCP"); return; }
+        customerSearch(q, "No estimate #" + num + ". ");          // a bare number can also be a house number or part of a phone
+      });
+      return;
+    }
+    customerSearch(q, "");
+  };
+  function customerSearch(q, lead) {
     api("search", { q: q }).then(function (r) {
       $("searchGo").disabled = false;
       if (!r.ok) { $("matchTitle").textContent = "❌ " + r.error; return; }
-      renderMatches(r.matches || [], (r.matches || []).length ? "Pick the customer" : "No match for “" + q + "”");
+      renderMatches(r.matches || [], lead + ((r.matches || []).length ? "Pick the customer" : "No match for “" + q + "”"));
     });
-  };
+  }
   $("searchBox").onkeydown = function (e) { if (e.key === "Enter") $("searchGo").click(); };
   $("goNew").onclick = function () { openNew([]); };
   $("changeCust").onclick = function () { show($("confirmCard"), false); show($("matchCard"), true); $("matchCard").scrollIntoView({ behavior: "smooth" }); };
@@ -592,7 +639,7 @@
     var num = (spoken.match(/^\s*(\d+)/) || [])[1]; var word = spoken.replace(/^\s*\d+\s*/, "").toLowerCase().split(/\s+/)[0]; var s = (a.street || "").toLowerCase();
     return (!num || s.indexOf(num) === 0) && !!word && s.indexOf(word) !== -1;
   }
-  function openExisting(c) {
+  function openExisting(c, wantEstimate) {
     S.cust = c; S.isNew = false; resetSubmit();
     show($("custExisting"), true); show($("custNew"), false);
     say("dupeMsg", ""); $("dupeList").innerHTML = "";
@@ -613,7 +660,7 @@
     c.addresses.forEach(function (a) { choice(a.id, a.text + (a.type === "billing" ? " (billing)" : "")); });
     choice("new", spokenNew ? "New address (not on file yet) — add below" : "Add a new address");
     var w = $("newAddrWrap"); w.innerHTML = ""; w.appendChild(addressForm("xa", spokenNew ? f : {})); show(w, S.addr === "new");
-    loadTargets(c);
+    loadTargets(c, wantEstimate && wantEstimate.id ? wantEstimate : null);
     show($("matchCard"), $("matchList").children.length > 0); show($("confirmCard"), true);
     $("confirmCard").scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -623,27 +670,33 @@
     show($("estDetails"), v === "new");
     $("submit").textContent = submitLabel();
   }
-  function loadTargets(c) {
+  function loadTargets(c, want) {
     setTarget("new"); show($("targetWrap"), false); $("targetChoices").innerHTML = ""; say("targetMsg", "");
     var mine = c.id;
+    // An estimate picked by its number is the target straight away, before the customer's other estimates load.
+    if (want) setTarget(want.id, "Estimate #" + want.number);
     api("estimates", { customer_id: c.id }).then(function (r) {
       if (!S.cust || S.cust.id !== mine) return;
-      if (!r.ok || !(r.estimates || []).length) return;
-      var box = $("targetChoices");
+      var list = (r.ok && r.estimates) || [];
+      if (want && !list.some(function (e) { return e.id === want.id; })) list = [{ id: want.id, number: want.number, created: want.created, address: want.address, status: want.status, options: want.options || [] }].concat(list);
+      if (!list.length) return;
+      var box = $("targetChoices"); box.innerHTML = "";
       function choice(value, text, label, checked) {
         var lab = el("label", "choice"); var rb = el("input"); rb.type = "radio"; rb.name = "target"; rb.value = value; rb.checked = checked;
         rb.onchange = function () { setTarget(value, label); };
         lab.appendChild(rb); lab.appendChild(el("span", null, text)); box.appendChild(lab);
       }
-      r.estimates.forEach(function (e, i) {
+      var pick = want ? want.id : list[0].id, pickLabel = "";
+      list.forEach(function (e) {
         var label = "Estimate " + (e.number ? "#" + e.number : "");
         var opts = e.options.length ? e.options.length + " option" + (e.options.length > 1 ? "s" : "") + " (" + e.options.map(function (o) { return "$" + (o.total / 100).toFixed(0); }).join(" / ") + ")" : "no options yet";
-        choice(e.id, label + " — " + [e.created, e.address, opts, e.status].filter(Boolean).join(" · "), label, i === 0);
+        if (e.id === pick) pickLabel = label;
+        choice(e.id, label + " — " + [e.created, e.address, opts, e.status].filter(Boolean).join(" · "), label, e.id === pick);
       });
       choice("new", "Create a new estimate", "", false);
-      say("targetMsg", "This customer already has " + (r.estimates.length === 1 ? "an open estimate" : r.estimates.length + " open estimates") + ". New options go onto the one selected.", "warn");
+      say("targetMsg", want ? "The write-up is added to Estimate #" + want.number + " as a new option." : "This customer already has " + (list.length === 1 ? "an open estimate" : list.length + " open estimates") + ". New options go onto the one selected.", "warn");
       show($("targetWrap"), true);
-      setTarget(r.estimates[0].id, "Estimate " + (r.estimates[0].number ? "#" + r.estimates[0].number : ""));
+      setTarget(pick, pickLabel);
     });
   }
   function updateDisplay() { var name = [$("nFirst").value.trim(), $("nLast").value.trim()].filter(Boolean).join(" "); $("nDisplay").textContent = $("nCompany").value.trim() || name || "—"; }
@@ -712,7 +765,7 @@
   $("again").onclick = function () {
     S.fields = null; S.est = null; S.cust = null; resetSubmit(); setTarget("new"); show($("targetWrap"), false);
     $("heard").value = ""; $("eMsg").value = ""; $("vDate").value = ""; $("vTime").value = ""; $("jEmp").value = S.me; $("searchBox").value = "";
-    $("jType").value = ""; $("jUnit").value = ""; $("options").innerHTML = ""; $("pNote").value = ""; S.modeChosen = false; GR.saveDrafts();
+    $("jType").value = ""; $("jUnit").value = ""; $("options").innerHTML = ""; $("pNote").value = ""; $("estNum").value = ""; S.modeChosen = false; GR.saveDrafts();
     say("talkMsg", ""); show($("matchCard"), false); show($("confirmCard"), false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };

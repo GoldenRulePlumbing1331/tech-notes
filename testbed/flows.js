@@ -106,6 +106,28 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   await page.click("#submit"); await page.waitForTimeout(500);
   cr = lastEst("create");
   ok("estimate: saved with prices; the unpriced part goes as not in the book", cr.estimate.priced === true && cr.estimate.options[0].labor.mode === "hours" && cr.estimate.options[0].labor.hours === 2 && cr.estimate.options[0].materials.map(m => m.uuid).join() === "m6,m3,none" && /still needs 1 material/.test(await txt("#submitMsg")), await txt("#submitMsg"));
+  // an estimate number instead of a customer lookup
+  await page.goto(U("estimate.html")); await page.waitForTimeout(600);
+  await page.click('#custMode button[data-mode="estimate"]');
+  ok("estimate #: its own mode, with a number box", await vis("#estNum") && /No customer lookup/.test(await txt("#modeHint")));
+  await page.fill("#heard", "replace the hose bib out back we supply it"); await page.click("#lookup"); await page.waitForTimeout(400);
+  ok("estimate #: the number is asked for before anything is sent", /Type the estimate number first/.test(await txt("#talkMsg")) && !(await vis("#confirmCard")));
+  await page.fill("#estNum", "#2301"); await page.click("#lookup"); await page.waitForTimeout(700);
+  ok("estimate #: its customer is filled in with no lookup, and the write-up goes onto that estimate", lastEst("parse").mode === "estimate" && lastEst("parse").estimate_number === "2301" && await vis("#confirmCard") && (await txt("#cName")) === "RoeJane" && (await txt("#submit")) === "Add write-up to Estimate #2301" && /added to Estimate #2301 as a new option/.test(await txt("#targetMsg")) && await page.isChecked('#targetChoices input[value="est_7"]') && (await page.locator("#targetChoices input").count()) === 3, [await txt("#submit"), await txt("#targetMsg")].join(" | "));
+  ok("estimate #: says when that estimate is also waiting on a price", /Estimate #2301 is also waiting on a price/.test(await txt("#dupeMsg")));
+  await page.click("#submit"); await page.waitForTimeout(500);
+  cr = lastEst("create");
+  ok("estimate #: saved onto the estimate that was found", cr.estimate_id === "est_7" && cr.customer_id === "c9" && !cr.address && !cr.customer);
+  await page.click("#again"); await page.click('#custMode button[data-mode="estimate"]');
+  await page.fill("#heard", "replace the hose bib"); await page.fill("#estNum", "9999"); await page.click("#lookup"); await page.waitForTimeout(700);
+  ok("estimate #: a number that isn't in HCP says so and offers the search", /No estimate #9999 found/.test(await txt("#talkMsg")) && await vis("#matchCard") && !(await vis("#confirmCard")));
+  await page.fill("#searchBox", "est 2301"); await page.click("#searchGo"); await page.waitForTimeout(500);
+  ok("estimate #: the search box takes an estimate number too", /Estimate #2301/.test(await txt("#matchTitle")) && /RoeJane · 40 Lake Rd/.test(await txt("#matchList .match")));
+  await page.click("#matchList .match"); await page.waitForTimeout(500);
+  ok("estimate #: picking it from the search sets the customer and the estimate", (await txt("#cName")) === "RoeJane" && (await txt("#submit")) === "Add write-up to Estimate #2301");
+  await page.fill("#searchBox", "12 Main"); await page.click("#changeCust"); await page.click("#searchGo"); await page.waitForTimeout(500);
+  ok("estimate #: a name or address still searches customers", lastEst("search").q === "12 Main");
+
   await page.goto(U("estimate.html")); await page.waitForTimeout(600);
   await page.click("#needList .need"); await page.waitForTimeout(500);
   ok("estimate: a waiting write-up opens for pricing with what was said on site", await vis("#priceCard") && /Price Estimate #2301/.test(await txt("#priceTitle")) && /written up by Mike Smith/.test(await txt("#priceWho")) && /Check the shutoff inside/.test(await txt("#priceMsg")) && (await page.inputValue("#priceOpts .lhours")) === "1.5" && /In HCP now: Hose Bib Replacement \(GR Supplied\) \$0\.00/.test(await txt("#priceOpts .shows")), await txt("#priceWho"));

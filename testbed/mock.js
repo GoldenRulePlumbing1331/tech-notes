@@ -131,18 +131,22 @@ const handlers = {
     const WAX = { uuid: "m6", name: "Wax Ring w/ Horn", price: 900, cost: 310, uom: "each", part: "888001", category: "Toilet Parts" };
     const PEND = { id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", at: 1765116600000, when: "Mon Dec 7, 9:10 AM",
                    options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", needs: ["labor", "1 material"] }] };
+    const EST_HIT = { id: "est_7", number: "2301", status: "unscheduled", closed: false, created: "Dec 7, 2026", address: "40 Lake Rd, Exton, PA 19341", waiting: true,
+                      customer: { id: "c9", display_name: "RoeJane", first_name: "Jane", last_name: "Roe", company: "", email: "", phones: [{ label: "Mobile", number: "6105559999", text: "(610) 555-9999" }], addresses: [{ id: "a9", type: "service", street: "40 Lake Rd", city: "Exton", state: "PA", zip: "19341", text: "40 Lake Rd, Exton, PA 19341" }] },
+                      options: [{ name: "Hose Bib Replacement (GR Supplied)", total: 0, approval: "awaiting response" }] };
     switch (p.action) {
       case "init": return { ok: true, who: "Kyle Hunt", me: "e1", employees: EMPS, today: TODAY, job_types: [{ id: "t1", name: "Service" }], business_units: [{ id: "b1", name: "Plumbing" }], usual_unit: { t1: "b1" }, price_book: true,
                             rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: estimateState.priced ? [] : [PEND] };
       case "warm": return { ok: true, materials: 450 };
-      case "parse": return { ok: true, fields: { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, matches: [],
+      case "parse": return Object.assign(p.mode === "estimate" ? (p.estimate_number === "2301" ? { estimate_hit: EST_HIT } : { estimate_miss: p.estimate_number }) : {}, { ok: true, fields: p.mode === "estimate" ? {} : { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, matches: [],
         estimate: { message: "", private_notes: "Flange looked rough.", ai: true, options: [{ title: "Kohler Highline Toilet Installation", supply: "GR",
           description: "Golden Rule will remove the existing toilet and install a new Kohler Highline toilet. All connections are tested for leaks.",
           lines: ["Remove and dispose of existing toilet", "Install new wax ring and closet bolts", "Set new Kohler Highline toilet", "Test and cleanup"], condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "",
           addons: ["Flange repair", "Angle stop replacement"], hours: 2, techs: 1, services: [{ uuid: "s1", name: "Toilet Installation (GR Supplied)", price: 62500, cost: 21000 }],
           materials: [{ said: "wax ring", name: "wax ring", qty: 1, candidates: [WAX], book_ok: true }, { said: "a stop", name: "1/2 angle stop", qty: 1, candidates: [STOP, Object.assign({}, STOP, { uuid: "m4", name: "5/8 x 3/8 Quarter Turn Angle Stop", price: 1900, cost: 1800 })], book_ok: true },
-                      { said: "disposal", name: "garbage disposal 1/2 hp", qty: 1, candidates: [], book_ok: true }] }] } };
-      case "estimates": return { ok: true, estimates: [] };
+                      { said: "disposal", name: "garbage disposal 1/2 hp", qty: 1, candidates: [], book_ok: true }] }] } });
+      case "estimates": return { ok: true, estimates: p.customer_id === "c9" ? [{ id: "est_55", number: "2255", created: "Dec 1", address: "40 Lake Rd, Exton, PA 19341", status: "unscheduled", options: [{ name: "Other job", total: 30000, approval: "awaiting response" }] }] : [] };
+      case "estimate": return { ok: true, estimate: p.number === "2301" ? EST_HIT : null };
       case "price": return { ok: true, candidates: [] };
       case "material": return { ok: true, candidates: /stop/.test(p.q) ? [STOP] : [] };
       case "rewrite": return { ok: true, option: Object.assign({}, p.option, { description: "Polished. " + p.option.description }) };

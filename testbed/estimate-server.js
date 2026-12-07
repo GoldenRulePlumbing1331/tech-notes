@@ -30,7 +30,7 @@ const MATS = {
   c3: [{ uuid: "m6", name: "Wax Ring w/ Horn", price: 900, cost: 310, unit_of_measure: "each", part_number: "888001" },
        { uuid: "m7", name: 'Toilet Supply Line 12" Braided', price: 1400, cost: 520, unit_of_measure: "each", part_number: "888002" }] };
 const EST = {};   // id → { id, estimate_number, customer, address, options: [{ id, name, lines: [...] }] }
-let seq = 0, bookReads = 0;
+let seq = 0, bookReads = 0, listReads = 0;
 function fakeHcp(method, p, body) {
   calls.push({ method, path: p, body });
   const [route, qs] = p.split("?"), q = {};
@@ -44,6 +44,14 @@ function fakeHcp(method, p, body) {
   if (route === "/employees") return { employees: [{ id: "e1", first_name: "Kyle", last_name: "Hunt" }], total_pages: 1 };
   if (route === "/job_fields/job_types") return { job_types: [{ id: "jt1", name: "Toilet" }], total_pages: 1 };
   if (route === "/jobs") return { jobs: [], total_pages: 0 };
+  if (method === "get" && route === "/estimates") {
+    // newest first, 100 a page; older numbers have gaps (every 7th was skipped), like deleted estimates in HCP
+    const all = Object.keys(EST).map(k => ({ id: EST[k].id, estimate_number: EST[k].estimate_number, work_status: "unscheduled", customer: { id: "c1" }, address: EST[k].address, created_at: "2026-12-07T15:00:00Z", options: EST[k].options.map(o => ({ id: o.id, name: o.name, total_amount: 0, approval_status: "awaiting response" })) }));
+    for (let n = 2290; n >= 1900; n--) if (n % 7) all.push({ id: "old_" + n, estimate_number: String(n), work_status: n === 1950 ? "completed" : "unscheduled", customer: { id: "c1" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, created_at: "2026-06-01T15:00:00Z", options: [{ id: "oo" + n, name: "Old option", total_amount: 45000, approval_status: "awaiting response" }] });
+    all.sort((a, b) => Number(b.estimate_number) - Number(a.estimate_number));
+    const pg = Number(q.page) || 1; listReads++;
+    return { estimates: all.slice((pg - 1) * 100, pg * 100), page: pg, page_size: 100, total_pages: Math.ceil(all.length / 100), total_items: all.length };
+  }
   const mkLines = list => list.map(li => Object.assign({ id: "li" + (++seq), kind: "labor", taxable: false }, li));
   if (method === "post" && route === "/estimates") {
     const id = "est_" + (++seq);
@@ -69,7 +77,7 @@ ctx.__hcp = fakeHcp;
 ctx.__ai = (system, user) => { aiCalls.push({ system, user }); return reply; };
 vm.runInContext(fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
   "\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
-  "this.t = { esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_ };", ctx);
+  "this.t = { esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_ };", ctx);
 const t = ctx.t;
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
@@ -198,6 +206,30 @@ let threw = ""; try { t.esDraft_("nope"); } catch (x) { threw = x.message; }
 ok("pricing something that isn't on the list is refused", /isn’t on the needs pricing list/.test(threw));
 r = t.estimateAction_({ token: "bad", action: "pending" });
 ok("the access code is still checked", r.ok === false && /access code/.test(r.error));
+
+/* ---- find an estimate by its number instead of looking the customer up ---- */
+ok("estimate number: #2224, est 2224 and 2224-2 all mean 2224; a name or an address is not a number", t.esEstNumber_("#2224") === "2224" && t.esEstNumber_("Est. 2224") === "2224" && t.esEstNumber_("estimate number 2224") === "2224" && t.esEstNumber_("2224-2") === "2224" && t.esEstNumber_("12 Main St") === "" && t.esEstNumber_("Doe") === "");
+const newest = lastEst();
+listReads = 0; let h = t.esFindEstimate_(newest.estimate_number);
+ok("estimate number: a recent one is found on the first page, with its customer", h && h.id === newest.id && h.customer.id === "c1" && h.customer.display_name === "DoeJohn" && listReads === 1, h);
+listReads = 0; h = t.esFindEstimate_("2001");
+ok("estimate number: an old one is found by jumping to its page, even with skipped numbers", h && h.id === "old_2001" && h.number === "2001" && /12 Main St/.test(h.address) && h.options[0].total === 45000 && listReads <= 4, [h && h.id, listReads]);
+listReads = 0; h = t.esFindEstimate_("#1950-2");
+ok("estimate number: a completed estimate is found and marked closed", h && h.id === "old_1950" && h.closed === true && listReads <= 5, [h && h.id, listReads]);
+ok("estimate number: a skipped number and a number that's too high are not found", t.esFindEstimate_("2002") === null && t.esFindEstimate_("999999") === null && t.esFindEstimate_("abc") === null);
+reply = JSON.stringify({ options: [{ title: "Hose Bib Replacement", supply: "GR", description: "Replace the hose bib. Tested for leaks.", lines: ["Remove hose bib", "Install hose bib", "Test and cleanup"], condensed: "Replace hose bib.", conditions: "", materials: [] }] });
+r = t.esParse_("replace the hose bib out back we supply it", "estimate", "2001");
+ok("parse with an estimate number: that estimate and its customer come back, no customer search", r.estimate_hit && r.estimate_hit.id === "old_2001" && r.estimate_hit.customer.id === "c1" && r.matches.length === 0 && r.estimate.options[0].title === "Hose Bib Replacement");
+r = t.esParse_("replace the hose bib", "estimate", "2002");
+ok("parse with a number that doesn't exist: says so", !r.estimate_hit && r.estimate_miss === "2002");
+threw = ""; try { t.esParse_("replace the hose bib", "estimate", ""); } catch (x) { threw = x.message; }
+ok("parse in estimate mode with no number is refused", /estimate number first/.test(threw));
+reply = JSON.stringify({ estimate_number: "2001", options: [{ title: "Hose Bib Replacement", supply: "GR", description: "Replace the hose bib.", lines: ["Test and cleanup"], condensed: "", conditions: "", materials: [] }] });
+r = t.esParse_("add this to estimate 2001 replace the hose bib", "auto");
+ok("said 'add this to estimate 2001': found without typing the number", r.estimate_hit && r.estimate_hit.id === "old_2001");
+r = t.esCreate_({ req_id: "r8", customer_id: "c1", estimate_id: newest.id, estimate: { priced: false, options: [optIn({ title: "Second Option" })] } }, "Kyle Hunt");
+ok("the write-up is added to the estimate that was found", r.ok && EST[newest.id].options.some(x => x.name === "Second Option (GR Supplied)") && /Added 1 option/.test(r.message), r.message || r.error);
+t.esDismiss_(newest.id, "test");
 
 /* ---- rewrite ---- */
 reply = JSON.stringify({ title: "Toilet Replacement (HO Supplied)", supply: "HO", description: "Golden Rule will replace the toilet. Tested for leaks.", lines: ["Remove toilet", "Set toilet", "Test and cleanup"], condensed: "Replace toilet.", conditions: "" });

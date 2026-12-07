@@ -34,13 +34,15 @@
  *
  * Actions (POST JSON, all need "token"):
  *   init      {}                              → who is signed in, employees, job types, business units, rates, needs pricing list
- *   parse     {text, mode: auto|repeat|new}   → customer fields + matches + written-up options with material matches
+ *   parse     {text, mode: auto|repeat|new|estimate, estimate_number} → customer fields + matches + written-up options with
+ *                                               material matches; with an estimate number, that estimate and its customer instead
  *   search    {q}                             → customer search
  *   price     {q}                             → flat rate (services) price book candidates
  *   material  {q}                             → material price book candidates for one named material
  *   warm      {}                              → reads the material price book if it isn't already kept (called behind the page)
  *   rewrite   {option}                        → Haiku re-writes one option's wording from the tech's edited text
  *   estimates {customer_id}                   → the customer's open estimates (to add options to instead of making a new one)
+ *   estimate  {number}                        → one estimate found by its number, with its customer (instead of a customer lookup)
  *   create    {req_id, customer_id | customer, address_id | address, estimate}  → creates the draft estimate
  *             {req_id, estimate_id, estimate}                                   → adds the options to that existing estimate
  *             estimate.priced = true puts the prices in now; otherwise it's a write-up and goes on the needs pricing list
@@ -95,13 +97,14 @@ function estimateAction_(p) {
     if (p.tool === 'history') return historyAction_(p, who);
     switch (p.action) {
       case 'init':    return Object.assign({ ok: true }, esInit_(who));
-      case 'parse':   return Object.assign({ ok: true }, esParse_(p.text, p.mode));
+      case 'parse':   return Object.assign({ ok: true }, esParse_(p.text, p.mode, p.estimate_number));
       case 'search':  return { ok: true, matches: esSearchText_(p.q) };
       case 'price':   return { ok: true, candidates: esPriceSearch_(p.q) };
       case 'material': return { ok: true, candidates: esMatCandidates_([{ name: String(p.q || '').slice(0, 80), said: '' }])[0].candidates || [] };
       case 'warm':    return { ok: true, materials: esMaterialRows_().length };
       case 'rewrite': return { ok: true, option: esRewrite_(p.option) };
       case 'estimates': return { ok: true, estimates: esOpenEstimates_(p.customer_id) };
+      case 'estimate': return { ok: true, estimate: esFindEstimate_(p.number) };
       case 'create':  return esCreate_(p, who);
       case 'pending': return { ok: true, pending: esPending_() };
       case 'draft':   return Object.assign({ ok: true }, esDraft_(p.estimate_id));
@@ -296,6 +299,7 @@ function esPrompt_(jf) {
     'Reply with ONLY a JSON object with exactly these keys (use "" / [] / null when not stated, never invent):',
     '  first_name, last_name, company, phone, email, street, street_line_2, city, state, zip   (customer; "" if not said)',
     '  job_type, business_unit   (best fit from the lists below, exact spelling, or "")',
+    '  estimate_number (digits, ONLY if the technician said this goes on an existing estimate by its number, e.g. "add this to estimate 2224"; otherwise "")',
     '  visit_date, visit_time    (only if an estimate VISIT is scheduled: YYYY-MM-DD and HH:MM 24-hour)',
     '  message         (customer facing; "" unless the technician describes several separate jobs on one estimate, then exactly: ' + JSON.stringify(ES_MULTI_JOB_) + ')',
     '  private_notes   (what the technician said that is for the office only: pricing doubts, things to verify, access notes. Never customer wording. "" if none.)',
@@ -316,7 +320,7 @@ function esPrompt_(jf) {
 
 const ES_CUST_ = ['first_name', 'last_name', 'company', 'phone', 'email', 'street', 'street_line_2', 'city', 'state', 'zip'];
 
-function esParse_(text, mode) {
+function esParse_(text, mode, estimateNumber) {
   text = String(text || '').trim().slice(0, 6000);
   if (!text) throw new Error('Nothing was heard. Tap the mic and try again.');
   const jf = esJobFields_();
@@ -361,11 +365,21 @@ function esParse_(text, mode) {
   };
   est.business_unit_id = esPick_(f.business_unit, jf.business_units) || (est.job_type_id && jf.usual_unit[est.job_type_id]) || '';
 
+  // An estimate number takes the place of the customer lookup: typed on the page, or said ("add this to estimate 2224").
+  const num = esEstNumber_(mode === 'estimate' ? estimateNumber : (mode === 'auto' || mode === 'repeat' ? f.estimate_number : ''));
+  if (mode === 'estimate' && !num) throw new Error('Type the estimate number first.');
+  if (num) {
+    const hit = esFindEstimate_(num);
+    if (hit) return { fields: cust, estimate: est, matches: [], estimate_hit: hit };
+    if (mode === 'estimate') return { fields: cust, estimate: est, matches: [], estimate_miss: num };
+  }
   if (mode === 'new') {
     const dupes = (cust.phone || cust.email) ? esFind_({ phone: cust.phone, email: cust.email }) : [];
     return { fields: cust, estimate: est, matches: [], dupes: dupes };
   }
-  return { fields: cust, estimate: est, matches: esFind_(cust, text) };
+  const out2 = { fields: cust, estimate: est, matches: esFind_(cust, text) };
+  if (num) out2.estimate_miss = num;
+  return out2;
 }
 
 /** The materials as the tech named them: { said, name, qty }. Nothing here has a price yet. */
@@ -980,6 +994,53 @@ function esCreate_(p, who) {
   const result = withLock_(() => esCreateLocked_(p, who));
   if (reqId && result.ok) cache.put('es_req_' + reqId, JSON.stringify(result), 1800);
   return result;
+}
+
+/** "#2224", "est 2224", "2224-2" → "2224". "" when it isn't an estimate number. */
+function esEstNumber_(v) {
+  const m = String(v == null ? '' : v).trim().match(/^(?:#|est(?:imate)?\.?\s*(?:number|no\.?|#)?\s*)?(\d{1,7})(?:\s*-\s*\d+)?$/i);
+  return m ? String(Number(m[1])) : '';
+}
+
+/**
+ * One estimate by its number, with its customer. HCP can't filter estimates by number, so the newest page is read
+ * first (it shows the highest number) and the search jumps to the page the number should be on, then steps to the
+ * neighbour pages if numbers were skipped along the way. null when there is no such estimate.
+ */
+function esFindEstimate_(number) {
+  const n = esEstNumber_(number);
+  if (!n) return null;
+  const want = Number(n);
+  const page = k => hcp_('get', `/estimates?page=${k}&page_size=100&sort_by=created_at&sort_direction=desc`);
+  const nums = l => l.map(e => Number(String(e.estimate_number || '').split('-')[0])).filter(x => x > 0);
+  const hit = l => l.filter(e => String(e.estimate_number || '').split('-')[0] === n)[0];
+  const first = page(1), pages = Number(first.total_pages) || 1;
+  let list = first.estimates || [], e = hit(list);
+  if (!e && nums(list).length) {
+    const top = Math.max.apply(null, nums(list));
+    let k = want > top ? 0 : Math.min(pages, Math.floor((top - want) / 100) + 1);
+    const seen = { 1: true };
+    for (let tries = 0; !e && tries < 8 && k >= 1 && k <= pages && !seen[k]; tries++) {
+      seen[k] = true;
+      list = page(k).estimates || [];
+      e = hit(list);
+      const ns = nums(list);
+      if (e || !ns.length) break;
+      const hi = Math.max.apply(null, ns), lo = Math.min.apply(null, ns);
+      if (want > hi) k -= Math.max(1, Math.floor((want - hi) / 100));          // numbers were skipped: it's on a newer page
+      else if (want < lo) k += Math.max(1, Math.floor((lo - want) / 100));
+      else break;                                                              // inside this page's range and not there: no such estimate
+    }
+  }
+  if (!e) return null;
+  let cust = null;
+  if (e.customer && e.customer.id) { try { cust = esCustomer_(hcp_('get', '/customers/' + encodeURIComponent(e.customer.id))); } catch (err) { console.warn('estimate customer not read: ' + err.message); } }
+  if (!cust && e.customer) cust = esCustomer_(Object.assign({ addresses: [] }, e.customer));
+  const status = String(e.work_status || '').toLowerCase();
+  return { id: e.id, number: String(e.estimate_number || n), status: e.work_status || '', closed: ['canceled', 'completed'].indexOf(status) !== -1,
+           created: e.created_at ? Utilities.formatDate(new Date(e.created_at), esTz_(), 'MMM d, yyyy') : '', address: esAddrText_(e.address || {}),
+           customer: cust, waiting: !!esNpGet_(e.id),
+           options: (e.options || []).map(o => ({ name: o.name || '', total: Number(o.total_amount) || 0, approval: o.approval_status || '' })) };
 }
 
 /** Open (not canceled/completed) estimates for a customer, newest first — so a tech can add options instead of starting another. */
