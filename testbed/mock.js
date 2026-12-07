@@ -15,6 +15,7 @@ function endpointKeys(configJsPath) {
 const EMPS = [{ id: "e1", name: "Kyle Hunt" }, { id: "e2", name: "Mike Smith" }, { id: "e3", name: "Dave Jones" }];
 const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());   // the pages compare this with the phone's own date
 const GOOD = "12345678";
+const estimateState = { priced: false };   // the Estimate mock's needs pricing list empties once the write-up is priced
 
 function job(n) {
   return { id: "job_" + n, number: String(n), customer: "Test Customer", company: "", phone: "6105551212", address: "1319 Pottstown Pike, West Chester",
@@ -126,13 +127,33 @@ const handlers = {
   estimate(p) {
     if (p.token !== GOOD) return { ok: false, error: "That access code isn’t valid." };
     if (p.tool === "history") return history(p);   // the Customer History page reads through the Estimate script
+    const STOP = { uuid: "m3", name: "1/2 x 3/8 Quarter Turn Angle Stop", price: 1850, cost: 760, uom: "each", part: "555111", category: "Valves / Stops" };
+    const WAX = { uuid: "m6", name: "Wax Ring w/ Horn", price: 900, cost: 310, uom: "each", part: "888001", category: "Toilet Parts" };
+    const PEND = { id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", at: 1765116600000, when: "Mon Dec 7, 9:10 AM",
+                   options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", needs: ["labor", "1 material"] }] };
     switch (p.action) {
-      case "init": return { ok: true, who: "Kyle Hunt", me: "e1", employees: EMPS, today: TODAY, job_types: [{ id: "t1", name: "Service" }], business_units: [{ id: "b1", name: "Plumbing" }], usual_unit: { t1: "b1" }, price_book: true };
-      case "parse": return { ok: true, fields: { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, estimate: { message: "", options: [{ name: "Option 1", line_items: [{ name: "50 gal water heater", description: "Replace the 50 gallon gas water heater.", quantity: 1, unit_price: 210000, unit_cost: 90000, candidates: [] }] }] }, matches: [] };
+      case "init": return { ok: true, who: "Kyle Hunt", me: "e1", employees: EMPS, today: TODAY, job_types: [{ id: "t1", name: "Service" }], business_units: [{ id: "b1", name: "Plumbing" }], usual_unit: { t1: "b1" }, price_book: true,
+                            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: estimateState.priced ? [] : [PEND] };
+      case "warm": return { ok: true, materials: 450 };
+      case "parse": return { ok: true, fields: { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, matches: [],
+        estimate: { message: "", private_notes: "Flange looked rough.", ai: true, options: [{ title: "Kohler Highline Toilet Installation", supply: "GR",
+          description: "Golden Rule will remove the existing toilet and install a new Kohler Highline toilet. All connections are tested for leaks.",
+          lines: ["Remove and dispose of existing toilet", "Install new wax ring and closet bolts", "Set new Kohler Highline toilet", "Test and cleanup"], condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "",
+          addons: ["Flange repair", "Angle stop replacement"], hours: 2, techs: 1, services: [{ uuid: "s1", name: "Toilet Installation (GR Supplied)", price: 62500, cost: 21000 }],
+          materials: [{ said: "wax ring", name: "wax ring", qty: 1, candidates: [WAX], book_ok: true }, { said: "a stop", name: "1/2 angle stop", qty: 1, candidates: [STOP, Object.assign({}, STOP, { uuid: "m4", name: "5/8 x 3/8 Quarter Turn Angle Stop", price: 1900, cost: 1800 })], book_ok: true },
+                      { said: "disposal", name: "garbage disposal 1/2 hp", qty: 1, candidates: [], book_ok: true }] }] } };
       case "estimates": return { ok: true, estimates: [] };
       case "price": return { ok: true, candidates: [] };
-      case "rewrite": return { ok: true, option: p.option };
-      case "create": return { ok: true, message: "✅ Draft estimate #E100 created." };
+      case "material": return { ok: true, candidates: /stop/.test(p.q) ? [STOP] : [] };
+      case "rewrite": return { ok: true, option: Object.assign({}, p.option, { description: "Polished. " + p.option.description }) };
+      case "create": return { ok: true, message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $327.50 so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: [PEND] };
+      case "pending": return { ok: true, pending: [PEND] };
+      case "draft": return { ok: true, id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", when: "Mon Dec 7, 9:10 AM", note: "Check the shutoff inside.", url: "https://pro.housecallpro.com/app/estimates/est_7",
+        options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", supply: "GR", total: 0, needs: ["labor", "1 material"], labor: { mode: "hours", techs: 1, hours: 1.5 },
+          lines: [{ id: "l1", name: "Hose Bib Replacement (GR Supplied)", description: "Replace the frost free hose bib on the back wall.\n\nRemove existing hose bib\nInstall new hose bib\nTest and cleanup", quantity: 1, unit_price: 0, unit_cost: 0 }, { id: "l2", name: "Materials", description: "", quantity: 1, unit_price: 0, unit_cost: 0 }],
+          materials: [{ said: "a stop", name: "1/2 angle stop", qty: 1, uuid: "", candidates: [STOP], book_ok: true }] }] };
+      case "priceit": estimateState.priced = true; return { ok: true, done: true, message: "✅ Prices saved on Estimate #2301.\nHose Bib Replacement (GR Supplied): $243.50, margin 35.2%\nIt’s off the needs pricing list.", pending: [] };
+      case "dismiss": estimateState.priced = true; return { ok: true, pending: [] };
     }
     return { ok: false, error: "Unknown action." };
   },

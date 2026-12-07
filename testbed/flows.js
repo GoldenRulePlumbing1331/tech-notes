@@ -28,7 +28,7 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   ok("home: wrong code rejected", /valid/.test(await txt("#codeMsg")), await txt("#codeMsg"));
   await page.fill("#code", mock.GOOD); await page.click("#codeGo"); await page.waitForTimeout(500);
   ok("home: right code opens the tiles", await vis("#app") && /Hi, Kyle/.test(await txt("#who")));
-  ok("home: Customer History tile in the Estimate tile's place", (await page.locator('#tiles a[href="history.html"]').count()) === 1 && (await page.locator('#tiles a[href="estimate.html"]').count()) === 0 && !/Not connected/.test(await txt('#tiles a[href="history.html"]')));
+  ok("home: Customer History and Estimate each have a tile", (await page.locator('#tiles a[href="history.html"]').count()) === 1 && (await page.locator('#tiles a[href="estimate.html"]').count()) === 1 && !/Not connected/.test(await txt('#tiles a[href="history.html"]')) && !/Not connected/.test(await txt('#tiles a[href="estimate.html"]')));
   for (const pg of ["new-job.html", "dispatch.html", "estimate.html", "history.html", "order.html", "clock.html", "job-inputs.html", "board.html", "index.html"]) {
     await page.goto(U(pg)); await page.waitForTimeout(700);
     ok(pg + ": opens with the shared code", await vis("#app") && !(await vis("#codeCard")));
@@ -70,15 +70,53 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   const apply = JSON.parse(log.filter(l => l.key === "dispatch" && /"action":"apply"/.test(l.body)).pop().body);
   ok("dispatch: apply payload", apply.job_id === "job_49370" && apply.change.employee_ids.join() === "e2" && apply.change.time === "13:00");
 
-  // ---- Estimate: draft it → options editor → create ----
-  await page.goto(U("estimate.html")); await page.waitForTimeout(600);
+  // ---- Estimate: write it up → confirm materials → save with no prices, save with prices, price one from the list ----
+  const lastEst = action => JSON.parse(log.filter(l => l.key === "estimate" && new RegExp('"action":"' + action + '"').test(l.body) && !/"tool":"history"/.test(l.body)).pop().body);
+  const dictate = async () => { await page.fill("#heard", "John Doe 12 Main St swap the toilet for a Kohler Highline we supply it wax ring a stop and a disposal two hours"); await page.click("#lookup"); await page.waitForTimeout(700); };
+  await page.goto(U("estimate.html")); await page.waitForTimeout(700);
   ok("estimate: estimator defaults to me", (await page.inputValue("#jEmp")) === "e1");
-  await page.fill("#heard", "John Doe 12 Main St option one replace the 50 gallon water heater"); await page.click("#lookup"); await page.waitForTimeout(600);
+  ok("estimate: Needs pricing list shows the write-up that's waiting", await vis("#needCard") && /Needs pricing \(1\)/.test(await txt("#needTitle")) && /DoeJohn · Estimate #2301/.test(await txt("#needList")) && /labor, 1 material/.test(await txt("#needList")), await txt("#needList"));
+  ok("estimate: the material price book is read behind the page", log.some(l => l.key === "estimate" && /"action":"warm"/.test(l.body)));
+  await dictate();
   ok("estimate: new-customer card (no match)", await vis("#confirmCard") && (await page.inputValue("#nFirst")) === "John");
-  ok("estimate: option with line + total", (await page.locator("#options .opt").count()) === 1 && /2100\.00/.test(await txt("#options .total")));
+  ok("estimate: write-up block with the supply source in the title", (await page.locator("#options .opt").count()) === 1 && (await txt("#options .shows")) === "Shows as: Kohler Highline Toilet Installation (GR Supplied)" && /tested for leaks/.test(await page.inputValue("#options .odesc")) && (await page.inputValue("#options .olines")).split("\n").length === 4 && /Kohler/.test(await page.inputValue("#options .ocond")), await txt("#options .shows"));
+  await page.click('#options .supply button[data-v="HO"]');
+  ok("estimate: HO Supplied changes how the title shows", (await txt("#options .shows")) === "Shows as: Kohler Highline Toilet Installation (HO Supplied)");
+  await page.click('#options .supply button[data-v="GR"]');
+  ok("estimate: private notes are in their own box, not in the wording", (await page.inputValue("#pNote")) === "Flange looked rough." && !/Flange/.test(await page.inputValue("#options .odesc") + await page.inputValue("#options .olines")));
+  ok("estimate: named materials come with price book matches, none picked for the tech", (await page.locator("#options .mat").count()) === 3 && (await page.locator("#options .mat input:checked").count()) === 0 && (await page.locator("#options .mat .state.todo").count()) === 3 && /Wax Ring w\/ Horn — \$9\.00 \/ each/.test(await txt("#options .mat >> nth=0")) && /Nothing like it found/.test(await txt("#options .mat >> nth=2")), await txt("#options .mat >> nth=0"));
+  ok("estimate: starts as a write-up with no prices", (await page.getAttribute('#saveMode button[data-priced="0"]', "aria-pressed")) === "true" && (await txt("#submit")) === "Save write-up to HCP" && /2 tech hours × \$150\.00 = \$300\.00/.test(await txt("#options .calc")));
+  await page.click("#options .acts button >> nth=0"); await page.waitForTimeout(300);
+  ok("estimate: Rewrite wording changes the wording only", /^Polished\. Golden Rule/.test(await page.inputValue("#options .odesc")) && (await page.locator("#options .mat").count()) === 3 && (await page.inputValue("#options .lhours")) === "2");
   await page.fill("#naZip", "19380");
   await page.click("#submit"); await page.waitForTimeout(500);
-  ok("estimate: created", /Draft estimate/.test(await txt("#submitMsg")), await txt("#submitMsg"));
+  let cr = lastEst("create");
+  ok("estimate: write-up saved with no prices", cr.estimate.priced === false && cr.estimate.options[0].title === "Kohler Highline Toilet Installation" && cr.estimate.options[0].supply === "GR" && cr.estimate.options[0].lines.length === 4 && cr.estimate.private_notes === "Flange looked rough." && cr.estimate.options[0].materials.every(m => m.uuid === "") && /write-up saved, no prices/.test(await txt("#submitMsg")) && /office was emailed/.test(await txt("#submitMsg")), await txt("#submitMsg"));
+  await page.click("#again"); await dictate();
+  await page.check('#options .mat >> nth=0 >> input[value="m6"]');
+  ok("estimate: confirming a material switches to saving with prices", (await txt("#submit")) === "Save estimate with prices" && /Confirmed from the price book/.test(await txt("#options .mat >> nth=0 >> .state")));
+  await page.check('#options .mat >> nth=1 >> input[value="m3"]');
+  await page.check('#options .mat >> nth=2 >> input[value="none"]');
+  ok("estimate: a part that isn't in the book is flagged, with an optional typed price", /Not in the price book: the office prices it/.test(await txt("#options .mat >> nth=2 >> .state")) && await page.locator("#options .mat >> nth=2 >> .mtyped").isVisible());
+  ok("estimate: margin check from the book costs and the labor cost", /Labor \$300\.00 · Materials \$27\.50 \(1 with no price\)/.test(await txt("#options .margin")) && /Margin 35\.7% ✓ \(floor 30%\)/.test(await txt("#options .margin")), await txt("#options .margin"));
+  await page.check('#options .mat >> nth=1 >> input[value="m4"]'); await page.fill('#options .mat >> nth=1 >> .mqty', "40");
+  ok("estimate: under the floor shows the price that clears it", /Margin 13\.\d% is under the 30% floor\. \$1,319\.00 clears it/.test(await txt("#options .margin")), await txt("#options .margin"));
+  await page.check('#options .mat >> nth=1 >> input[value="m3"]'); await page.fill('#options .mat >> nth=1 >> .mqty', "1");
+  await page.fill("#naZip", "19380");
+  await page.click("#submit"); await page.waitForTimeout(500);
+  cr = lastEst("create");
+  ok("estimate: saved with prices; the unpriced part goes as not in the book", cr.estimate.priced === true && cr.estimate.options[0].labor.mode === "hours" && cr.estimate.options[0].labor.hours === 2 && cr.estimate.options[0].materials.map(m => m.uuid).join() === "m6,m3,none" && /still needs 1 material/.test(await txt("#submitMsg")), await txt("#submitMsg"));
+  await page.goto(U("estimate.html")); await page.waitForTimeout(600);
+  await page.click("#needList .need"); await page.waitForTimeout(500);
+  ok("estimate: a waiting write-up opens for pricing with what was said on site", await vis("#priceCard") && /Price Estimate #2301/.test(await txt("#priceTitle")) && /written up by Mike Smith/.test(await txt("#priceWho")) && /Check the shutoff inside/.test(await txt("#priceMsg")) && (await page.inputValue("#priceOpts .lhours")) === "1.5" && /In HCP now: Hose Bib Replacement \(GR Supplied\) \$0\.00/.test(await txt("#priceOpts .shows")), await txt("#priceWho"));
+  await page.click("#priceOpts details summary");
+  ok("estimate: the wording is shown, not editable, when pricing later", /Replace the frost free hose bib/.test(await txt("#priceOpts .wording")) && (await page.locator("#priceOpts textarea").count()) === 0);
+  await page.check('#priceOpts .mat input[value="m3"]');
+  await page.click("#priceSave"); await page.waitForTimeout(500);
+  const pr = lastEst("priceit");
+  ok("estimate: prices saved to the same estimate", pr.estimate_id === "est_7" && pr.options[0].id === "o7" && pr.options[0].labor.hours === 1.5 && pr.options[0].materials[0].uuid === "m3" && /Prices saved on Estimate #2301/.test(await txt("#priceSaveMsg")), await txt("#priceSaveMsg"));
+  await page.click("#priceClose");
+  ok("estimate: priced write-up leaves the Needs pricing list", !(await vis("#needCard")) && !(await vis("#priceCard")));
 
   // ---- Customer History: search → pick → jobs, what was done, details on tap, estimates, saved for no signal ----
   await page.goto(U("history.html")); await page.waitForTimeout(600);

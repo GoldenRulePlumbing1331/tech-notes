@@ -21,7 +21,7 @@ HCP yet**. That's what this morning is for.
 |---|---|---|---|
 | Home | `home.html` | — | One access code for every tool, tiles, "recent on this phone" |
 | Dispatch | `dispatch.html` | `hcp_dispatch.gs` | "Move 49370 to Thursday at 9, give it to Mike" → confirm → HCP updated. Board view per day/tech. |
-| Estimate | `estimate.html` | `hcp_estimate.gs` | Describe the options → Haiku writes headings/descriptions, prices pulled from the price book → draft estimate in HCP (nothing sent to the customer) |
+| Estimate | `estimate.html` | `hcp_estimate.gs` | Say the work and the materials → write-up by the Estimate Descriptions rules, materials matched to the material price book and confirmed by the tech → draft estimate in HCP, with prices now or later (nothing sent to the customer). See "Estimate — back on the home page" at the end |
 | Order Material | `order.html` | `hcp_order.gs` | Say the parts + job → Weinstein part numbers matched → logged, emailed, note on the job, and a one-tap **text to the counter** + Quick Pad list |
 
 Also updated: `index.html` and `new-job.html` now link to the home page and read their URLs from the new
@@ -480,3 +480,63 @@ The Estimate page (`estimate.html`) and its actions are untouched and still open
 tile changed. To put it back, restore its entry in `TOOLS` in `home.html`.
 
 Checked with: 21 backend checks against a fake HCP and 17 page checks in `testbed/flows.js` (84 in all, 0 failures).
+
+## Estimate — back on the home page, write-up and pricing kept apart (2026-12-07)
+
+The Estimate tile is back (Customer History keeps its own tile). The page was rebuilt around three things that are
+saved separately:
+
+1. **The write-up** (what the customer reads). Written by the rules from TJ's "Estimate Descriptions" project: a title
+   that ends with the supply source — **(GR Supplied)**, **(HO Supplied)** or **(Labor Only)** — a short description,
+   action lines, a one-sentence condensed version, and conditions only when they apply. No hyphens or dashes: the
+   script strips them as well as asking the model (part/model numbers such as `K-3658` and phone numbers are left
+   alone). HO Supplied always carries the equipment disclaimer. The rules live in `ES_RULES_` in `hcp_estimate.gs`;
+   the `ESTIMATE_STYLE` script property adds house rules without a code change.
+2. **Pricing** (its own panel under each option, and its own save).
+   - Labor: techs × hours at the labor rate, or a flat price (typed, or picked from the flat rate book).
+   - Materials: the tech **names** them. Each one is looked up in the HCP **material** price book and the matches are
+     shown; the tech taps the right one or "Not in the price book". Nothing is priced on a guess, and a price always
+     comes from the book on the server, never from the phone. A part that isn't in the book stays unpriced and is
+     flagged (the tech can type a price if he knows it; it's marked as typed).
+   - Margin check: price, cost (book cost + loaded labor cost) and margin against the floor, with the price that
+     clears it. Defaults $150/hr billed, $100/hr cost, 30% floor — script properties `LABOR_RATE`, `LABOR_COST`,
+     `MARGIN_FLOOR` override them. Every tech can see it (TJ, Dec 7).
+3. **Private notes** (office only). Their own box. They go to the estimate's private note and each option's private
+   note in HCP, together with the itemized materials, hours and margin. None of it is on the customer lines.
+
+**Write-up now, price later.** "Write-up only, price later" saves the draft to HCP with $0 lines, so the work is typed
+up on site even when the price isn't settled. It goes on the **Needs pricing** list at the top of the Estimate page
+and the office is emailed (`PRICING_ALERT_TO`). Anyone opens it from that list later, prices it, and the prices go
+onto the same lines in HCP — the wording isn't touched. "Priced in HCP: take it off the list" clears one that was
+priced in HCP instead. Entries drop off by themselves after 60 days.
+
+**In HCP** each option is two lines: line 1 is the title with the write-up as its description (priced as tech-hours ×
+rate, or flat); line 2 is "Materials" (the confirmed materials added up) when any were named.
+
+**HCP API notes**
+- HCP has no API for Tasks (checked Dec 7), so "needs pricing" is the page's own list plus the email, not an HCP task.
+- Materials can only be listed by category, so the whole material price book is read (categories, then each
+  category's materials) and kept for 6 hours; a price changed in HCP can take that long to show. `refreshMaterials()`
+  in the editor reads it again at once. A copy is kept in the script properties for when HCP can't be read.
+- Pricing later uses `PUT /estimates/{id}/options/{id}/line_items/bulk_update`. The option's lines are read first and
+  **all** of them are sent back with their ids, in case HCP drops lines that are left out (the jobs version does
+  unless told to append).
+- The API can't delete an estimate: test ones are archived by hand.
+
+**To put it live** (HCP Estimate project, no new project and no new URL)
+1. Paste the new `hcp_estimate.gs`. Add script property `PRICING_ALERT_TO` (who gets the "needs pricing" email).
+2. Run `verifyAccess()` — now also reads the material price book and prints a few sample matches.
+3. Run `testPricingAlert()` once — Google asks for permission to send email (new for this project), then a test email
+   arrives.
+4. Run `testWriteupThenPrice()` — makes ONE real draft on "Test Customer", unpriced, prices it, and checks the lines
+   (PASS/FAIL in the log). Look at it in HCP: the private notes must not be on the customer view. Archive it.
+5. Deploy → Manage deployments → edit → **New version**.
+
+**Left out on purpose (for now)** — from the "Estimator" project: working out hours and crew from scratch, material
+takeoffs with estimated costs, plan/photo takeoffs, good/as priced/bad brackets, code callouts and the long terms block
+(the API has no terms field). Those stay a chat job in the HCP Integration project, with the Estimator handoff file.
+Past Estimate Descriptions entries aren't matched word for word either: the handoff has their index, not their text.
+
+**Checks**: `node estimate-server.js ..` (51: wording rules, material matching, saving with and without prices,
+pricing later, the list, the email; HCP and the AI faked) and the Estimate part of `node flows.js ..`.
+

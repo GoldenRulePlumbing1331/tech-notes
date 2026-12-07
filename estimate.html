@@ -14,24 +14,43 @@
 <link rel="stylesheet" href="gr.css">
 <style>
   textarea.desc { min-height: 90px; font-size: 15px; }
+  textarea.short { min-height: 56px; font-size: 15px; }
   #heard { margin-top: 10px; min-height: 130px; }
   #submit { padding: 18px; border: 0; background: var(--accent); color: #1a1300; font-size: 19px; font-weight: 800; }
   dd.none { font-weight: 600; }
-  /* options editor */
+  /* write-up editor: one block per option */
   .opt { border: 2px solid var(--brand); border-radius: 12px; padding: 12px; margin-top: 12px; }
   .opt .head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .opt .head input { font-weight: 700; font-size: 17px; }
-  .li { background: var(--soft); border-radius: 10px; padding: 10px; margin-top: 8px; }
-  .li .top { display: flex; gap: 6px; align-items: center; }
-  .li .top input { font-weight: 600; }
-  .li .nums { display: grid; grid-template-columns: 1fr 1.4fr 1.2fr; gap: 6px; margin-top: 6px; }
-  .li .nums label { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
-  .li input.price.needs { border-color: var(--rec); background: var(--err-bg); }
-  .pb { margin-top: 6px; }
-  .pb select { font-size: 14px; padding: 8px 10px; }
+  .opt label, .pr label { font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  .opt .seg, .pr .seg { margin-bottom: 4px; }
+  .opt .seg button, .pr .seg button, #saveMode button { padding: 9px 4px; font-size: 14px; }
   .x { flex: none; width: 40px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font: 700 18px/1 inherit; cursor: pointer; }
-  .total { text-align: right; font-weight: 700; margin-top: 8px; }
   .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .total { text-align: right; font-weight: 700; margin-top: 8px; }
+  /* pricing: kept apart from the wording */
+  details.pricing { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  details.pricing > summary { font-weight: 700; cursor: pointer; padding: 4px 0; }
+  .pr .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pr .calc { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .mat { background: var(--soft); border-radius: 10px; padding: 10px; margin-top: 8px; }
+  .mat .top { display: grid; grid-template-columns: 1fr 70px 40px; gap: 6px; align-items: center; }
+  .mat .said { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .mat .choice { background: var(--card); padding: 8px 10px; margin-top: 6px; font-size: 15px; }
+  .mat .choice small { display: block; color: var(--muted); font-size: 13px; }
+  .mat .state { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; margin-top: 8px; }
+  .mat .state.todo { color: var(--warn-ink); background: var(--warn-bg); }
+  .mat .state.ok { color: var(--ok-ink); background: var(--ok-bg); }
+  .mat .state.no { color: var(--err-ink); background: var(--err-bg); }
+  .margin { border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 15px; background: var(--soft); white-space: pre-wrap; }
+  .margin.good { background: var(--ok-bg); color: var(--ok-ink); }
+  .margin.low { background: var(--err-bg); color: var(--err-ink); }
+  .wording { white-space: pre-wrap; font-size: 14px; background: var(--soft); border-radius: 10px; padding: 10px; margin-top: 6px; }
+  .micsm { flex: none; width: 52px; border-radius: 10px; border: 0; background: var(--brand); color: #fff; cursor: pointer; font-size: 20px; }
+  .micsm.rec { background: var(--rec); }
+  .need { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+  .need b { display: block; }
+  .need span { display: block; font-size: 14px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -50,6 +69,30 @@
 
 <div id="app" class="hidden">
 
+<!-- Needs pricing: write-ups saved with no price, waiting for anyone to price them -->
+<div class="card hidden" id="needCard">
+  <h2 id="needTitle">Needs pricing</h2>
+  <div id="needList"></div>
+  <div class="hint">Write-ups saved without a price. Tap one to price it. The wording isn't changed.</div>
+</div>
+
+<div class="card hidden" id="priceCard">
+  <h2 id="priceTitle">Price this estimate</h2>
+  <div class="shows" id="priceWho"></div>
+  <div class="status" id="priceMsg"></div>
+  <div id="priceOpts"></div>
+  <div class="sub" id="priceNoteWrap">
+    <label for="priceNote">Private note (office only, never on the estimate)</label>
+    <textarea id="priceNote" class="short" placeholder="Optional."></textarea>
+  </div>
+  <button class="btn go" id="priceSave">Save prices to HCP</button>
+  <div class="status" id="priceSaveMsg"></div>
+  <div class="acts">
+    <button class="btn sm" id="priceClose">Close</button>
+    <button class="btn sm" id="priceDrop">Priced in HCP: take it off the list</button>
+  </div>
+</div>
+
 <!-- 1. Talk -->
 <div class="card">
   <div class="seg" role="group" aria-label="Customer type">
@@ -62,8 +105,8 @@
     <span id="micMainLabel">Tap to talk</span>
   </button>
   <div class="hint" id="modeHint"></div>
-  <textarea id="heard" placeholder="Who the customer is, what you found, and each option. “Option one… option two…” You can fix the text before drafting."></textarea>
-  <button class="btn" id="lookup">Draft it</button>
+  <textarea id="heard" placeholder="Who the customer is, the work, who supplies the material, and the materials by name. “Option one… option two…” for more than one way to do it. You can fix the text before drafting."></textarea>
+  <button class="btn" id="lookup">Write it up</button>
   <div class="status" id="talkMsg"></div>
 </div>
 
@@ -116,12 +159,29 @@
     <div id="targetChoices"></div>
   </div>
 
-  <!-- options -->
+  <!-- the write-up: one block per option. Pricing sits inside each block but is saved separately. -->
   <div class="sub">
-    <label>Options</label>
+    <label>Write-up</label>
     <div class="status" id="pbMsg"></div>
     <div id="options"></div>
     <div class="acts"><button class="btn sm" id="addOpt">+ Add option</button></div>
+  </div>
+
+  <div class="sub">
+    <label>Prices</label>
+    <div class="seg" id="saveMode" role="group" aria-label="Prices">
+      <button data-priced="0" aria-pressed="true">Write-up only, price later</button>
+      <button data-priced="1" aria-pressed="false">Save with prices</button>
+    </div>
+    <div class="hint" id="saveModeHint"></div>
+  </div>
+
+  <div class="sub">
+    <label for="pNote">Private notes (office only, never on the estimate)</label>
+    <div class="row">
+      <textarea id="pNote" class="short" placeholder="Anything the office should know: what to verify, pricing doubts, access."></textarea>
+      <button class="micsm" id="pNoteMic" aria-label="Talk a private note">🎤</button>
+    </div>
   </div>
 
   <div class="sub" id="estDetails">
@@ -137,7 +197,7 @@
     <div class="hint">The estimate is created as a draft. Nothing goes to the customer until it’s sent from HCP.</div>
   </div>
 
-  <button class="btn" id="submit">Create draft estimate</button>
+  <button class="btn" id="submit">Save write-up to HCP</button>
   <div class="status" id="submitMsg"></div>
   <button class="btn hidden" id="again">Start another estimate</button>
 </div>
@@ -152,10 +212,12 @@
 (function () {
   // Shared helpers (access code, server calls, speech, drafts, "no signal" strip) live in gr-common.js.
   var $ = GR.$, show = GR.show, say = GR.say, el = GR.el, stopAll = GR.stopAll;
-  function money(c) { return "$" + (Number(c || 0) / 100).toFixed(2); }
+  function money(c) { return "$" + (Number(c || 0) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
   function recent(text) { GR.recent("Estimate", text); }
 
-  var S = { mode: "auto", fields: null, est: null, cust: null, isNew: false, addr: "", me: "", today: "", usualUnit: {}, pb: true, reqId: "", target: "new", targetLabel: "" };
+  var S = { mode: "auto", fields: null, est: null, cust: null, isNew: false, addr: "", me: "", today: "", usualUnit: {}, pb: true, reqId: "", target: "new", targetLabel: "",
+            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: [], priced: false, modeChosen: false, warmed: false };
+  var P = { id: "", draft: null, busy: false };   // the write-up being priced from the Needs pricing list
 
   // ---------- server ----------
   var api = GR.client("estimate", { name: "Estimate", onAuthFail: function (msg) { B.showCode(msg); } });
@@ -173,14 +235,19 @@
       fillSelect("jEmp", r.employees); if (!meta.refresh) $("jEmp").value = S.me;
       fillSelect("jType", r.job_types); fillSelect("jUnit", r.business_units);
       if (S.today) $("vDate").min = S.today;
+      if (r.rates && r.rates.labor_rate) S.rates = r.rates;
+      if (!P.id) renderNeeds(r.pending || []);
+      // The material price book is read behind the page so the first write-up doesn't wait on it.
+      if (!S.warmed && !meta.offline && !meta.cached) { S.warmed = true; api("warm", {}, { timeout: 240000 }); }
+      else if (!S.warmed && meta.cached) { S.warmed = true; setTimeout(function () { api("warm", {}, { timeout: 240000 }); }, 1500); }
     }
   });
 
   // ---------- mode ----------
   var HINTS = {
-    auto: "Say who the customer is (name, phone, or address), what you found, and each option. We’ll look them up and write it up.",
-    repeat: "Say their name, phone, or address, then what you found and each option.",
-    "new": "Say first and last name, phone, email, address, then what you found and each option. Skips the lookup."
+    auto: "Say who the customer is (name, phone, or address), the work, who supplies the material, and the materials by name. We’ll look them up and write it up.",
+    repeat: "Say their name, phone, or address, then the work, who supplies the material, and the materials by name.",
+    "new": "Say first and last name, phone, email, address, then the work, who supplies the material, and the materials by name. Skips the lookup."
   };
   function setMode(m) {
     S.mode = m;
@@ -192,12 +259,12 @@
 
   // ---------- speech + draft (what's dictated stays on the phone until the estimate is created) ----------
   var heardDraft = GR.draft($("heard"), "estimate");
-  if (heardDraft.restored) say("talkMsg", "Picked up what you dictated earlier. Tap Draft it when you're ready.", "warn");
+  if (heardDraft.restored) say("talkMsg", "Picked up what you dictated earlier. Tap Write it up when you're ready.", "warn");
   if (!GR.speech) { show($("micMain"), false); $("heard").placeholder = "Voice input isn't supported in this browser. Use Chrome, or the microphone on your keyboard."; }
   GR.micFor($("micMain"), $("heard"), {
     label: function (on) { $("micMainLabel").textContent = on ? "Listening… tap when done" : "Tap to talk"; },
     onError: function (text, kind) { say("talkMsg", text, kind); }
-    // No auto-draft on stop: estimates are long, the tech taps "Draft it" when finished.
+    // No auto-draft on stop: estimates are long, the tech taps "Write it up" when finished.
   });
 
   // ---------- step 1: parse + lookup ----------
@@ -206,11 +273,11 @@
   function runParse() {
     var text = $("heard").value.trim();
     if (busy) return;
-    if (!text) { say("talkMsg", "Tap the mic and describe the customer and the options.", "err"); return; }
+    if (!text) { say("talkMsg", "Tap the mic and describe the customer and the work.", "err"); return; }
     busy = true; $("lookup").disabled = true;
-    say("talkMsg", "Drafting the write-up and looking up the customer… (10–20 seconds)", "busy");
+    say("talkMsg", "Writing it up, matching the materials to the price book and looking up the customer… (15–30 seconds)", "busy");
     show($("matchCard"), false); show($("confirmCard"), false);
-    api("parse", { text: text, mode: S.mode }).then(function (r) {
+    api("parse", { text: text, mode: S.mode }, { timeout: 150000 }).then(function (r) {
       busy = false; $("lookup").disabled = false;
       if (!r.ok) { say("talkMsg", "❌ " + r.error, "err"); return; }
       S.fields = r.fields || {}; S.est = r.estimate || { options: [] };
@@ -223,115 +290,250 @@
     });
   }
 
-  // ---------- options editor ----------
+  // ---------- write-up editor (one block per option) ----------
+  var SUPPLY = { GR: "GR Supplied", HO: "HO Supplied", LABOR: "Labor Only" };
+  var uid = 0;
+  function cents(v) { var n = parseFloat(String(v).replace(/[^0-9.]/g, "")); return isNaN(n) ? 0 : Math.round(n * 100); }
+  function bareTitle(t) { return String(t || "").replace(/\s*\((?:gr|golden rule|ho|h\/o|homeowner|home owner|customer|labor)[^)]*\)\s*$/i, "").trim(); }
+  function fullTitle(t, supply) { return (bareTitle(t) || "Proposed work") + " (" + (SUPPLY[supply] || SUPPLY.GR) + ")"; }
+  function labeled(parent, text, node) { var l = el("label", null, text); parent.appendChild(l); parent.appendChild(node); return node; }
+  function area(cls, value, placeholder) { var t = el("textarea", cls); t.value = value || ""; t.placeholder = placeholder || ""; return t; }
+  function segOf(choices, value, onPick) {
+    var seg = el("div", "seg"); seg.setAttribute("role", "group");
+    choices.forEach(function (c) {
+      var b = el("button", null, c[1]); b.type = "button"; b.dataset.v = c[0]; b.setAttribute("aria-pressed", String(c[0] === value));
+      b.onclick = function () { [].forEach.call(seg.children, function (x) { x.setAttribute("aria-pressed", String(x === b)); }); onPick(c[0]); };
+      seg.appendChild(b);
+    });
+    seg.value = function () { var on = seg.querySelector('button[aria-pressed="true"]'); return on ? on.dataset.v : ""; };
+    return seg;
+  }
+
   function fillEstimate(est) {
-    $("eMsg").value = est.message || "";
+    $("eMsg").value = est.message || ""; $("pNote").value = est.private_notes || "";
     $("jType").value = est.job_type_id || ""; if ($("jType").value !== (est.job_type_id || "")) $("jType").value = "";
     $("jUnit").value = est.business_unit_id || ($("jType").value && S.usualUnit[$("jType").value]) || "";
     $("vDate").value = est.visit_date || ""; $("vTime").value = est.visit_time || "";
-    say("pbMsg", S.pb ? "" : "Price book not reachable — type each price.", "warn");
+    say("pbMsg", est.ai === false ? "The write-up didn’t come back, so what you said is in the description as is. Fix it up, or tap Rewrite wording." : "", "warn");
     var box = $("options"); box.innerHTML = "";
     (est.options || []).forEach(function (o) { box.appendChild(optionBlock(o)); });
-    if (!box.children.length) box.appendChild(optionBlock({ name: "Option 1", line_items: [{ name: "", description: "", quantity: 1 }] }));
-    renumber();
+    if (!box.children.length) box.appendChild(optionBlock({}));
+    setSaveMode(false, true);
   }
   $("jType").onchange = function () { var u = S.usualUnit[$("jType").value]; if (u && !$("jUnit").value) $("jUnit").value = u; };
 
   function optionBlock(o) {
+    o = o || {};
     var w = el("div", "opt");
     var head = el("div", "head");
-    var name = el("input"); name.value = o.name || ""; name.placeholder = "Option heading"; name.className = "oname"; name.autocomplete = "off";
-    var x = el("button", "x", "×"); x.title = "Remove option"; x.onclick = function () { if ($("options").children.length > 1 && confirm("Remove this option?")) { w.remove(); renumber(); } };
+    var name = el("input"); name.value = bareTitle(o.title); name.placeholder = "Job name (e.g. Toilet Installation)"; name.className = "oname"; name.autocomplete = "off";
+    var x = el("button", "x", "×"); x.title = "Remove option"; x.onclick = function () { if ($("options").children.length > 1 && confirm("Remove this option?")) w.remove(); };
     head.appendChild(name); head.appendChild(x); w.appendChild(head);
-    var lines = el("div", "lines"); w.appendChild(lines);
-    (o.line_items || []).forEach(function (li) { lines.appendChild(lineBlock(li)); });
+    var shows = el("div", "shows");
+    var supply = segOf([["GR", "GR Supplied"], ["HO", "HO Supplied"], ["LABOR", "Labor Only"]], SUPPLY[o.supply] ? o.supply : "GR", function () { showTitle(); });
+    supply.classList.add("supply");
+    function showTitle() { shows.textContent = ""; shows.appendChild(document.createTextNode("Shows as: ")); shows.appendChild(el("b", null, fullTitle(name.value, supply.value()))); }
+    name.addEventListener("input", showTitle);
+    w.appendChild(supply); w.appendChild(shows); showTitle();
+    labeled(w, "Description (the customer reads this)", area("desc odesc", o.description, "One short paragraph: the scope, then the testing."));
+    labeled(w, "Line items (one per line)", area("desc olines", (o.lines || []).join("\n"), "Short action lines, ending with test and cleanup."));
+    labeled(w, "Condensed (one sentence)", area("short ocond", o.condensed, ""));
+    labeled(w, "Conditions (only if they apply)", area("short oconds", o.conditions, "Disclaimers. Leave empty when none apply."));
     var acts = el("div", "acts");
-    var add = el("button", "btn sm", "+ Add line"); add.onclick = function () { lines.appendChild(lineBlock({ name: "", description: "", quantity: 1 })); };
     var rw = el("button", "btn sm", "✨ Rewrite wording"); rw.onclick = function () { rewrite(w, rw); };
-    var tot = el("div", "total", "Total: $0.00");
-    acts.appendChild(add); acts.appendChild(rw); w.appendChild(acts); w.appendChild(tot);
-    w.addEventListener("input", function () { updateTotal(w); });
-    updateTotal(w);
+    var cp = el("button", "btn sm", "Copy write-up"); cp.onclick = function () { copyText(writeupText(readWording(w)), cp, "Copy write-up"); };
+    acts.appendChild(rw); acts.appendChild(cp); w.appendChild(acts);
+    if ((o.addons || []).length) w.appendChild(el("div", "hint", "Possible add ons, not included: " + o.addons.join("; ") + ". Say one and write it up again to add it."));
+    w._addons = o.addons || [];
+    // Pricing: its own panel, saved separately from the wording above.
+    var det = el("details", "pricing"); det.appendChild(el("summary", null, "Pricing (now or later)"));
+    var labor = o.labor || (o.hours ? { mode: "hours", techs: o.techs || 1, hours: o.hours } : { mode: "" });
+    var panel = pricingPanel({ labor: labor, materials: o.materials || [], services: o.services || [] }, function () { if (!S.modeChosen) setSaveMode(true, true); });
+    det.appendChild(panel.el); w.appendChild(det);
+    w._price = panel;
+    if ((o.materials || []).length || labor.mode) det.open = true;
     return w;
   }
-  function lineBlock(li) {
-    var w = el("div", "li");
-    var top = el("div", "top");
-    var name = el("input"); name.value = li.name || ""; name.placeholder = "Line item name"; name.className = "lname"; name.autocomplete = "off";
-    var x = el("button", "x", "×"); x.title = "Remove line"; x.onclick = function () { var opt = w.closest(".opt"); w.remove(); updateTotal(opt); };
-    top.appendChild(name); top.appendChild(x); w.appendChild(top);
-    var d = el("textarea", "desc ldesc"); d.value = li.description || ""; d.placeholder = "What’s included — the customer reads this."; w.appendChild(d);
-    var nums = el("div", "nums");
-    nums.appendChild(field("Qty", "lqty", li.quantity || 1, "decimal"));
-    var priceF = field("Price ($)", "lprice price", li.unit_price ? (li.unit_price / 100).toFixed(2) : "", "decimal");
-    nums.appendChild(priceF);
-    nums.appendChild(field("Cost ($)", "lcost", li.unit_cost ? (li.unit_cost / 100).toFixed(2) : "", "decimal"));
-    w.appendChild(nums);
-    var priceIn = priceF.querySelector("input");
-    function flag() { priceIn.classList.toggle("needs", !(parseFloat(priceIn.value) > 0)); }
-    priceIn.addEventListener("input", flag); flag();
-    // price book candidates
-    var pb = el("div", "pb");
-    var sel = el("select"); sel.className = "lpb";
-    function fillSel(cands) {
-      sel.innerHTML = "";
-      sel.appendChild(el("option", null, cands.length ? "Price book: pick to fill price" : (S.pb ? "Price book: no match — type the price" : "Price book unavailable"))).value = "";
-      cands.forEach(function (c) { var o = el("option", null, c.name + " — " + money(c.price)); o.value = c.uuid; o.dataset.price = c.price; o.dataset.cost = c.cost; o.dataset.name = c.name; o.dataset.desc = c.description || ""; sel.appendChild(o); });
-      if (li.price_book_uuid) sel.value = li.price_book_uuid;
-    }
-    fillSel(li.candidates || []);
-    sel.onchange = function () {
-      var o = sel.options[sel.selectedIndex]; if (!o || !o.value) return;
-      priceIn.value = (Number(o.dataset.price) / 100).toFixed(2);
-      w.querySelector(".lcost").value = (Number(o.dataset.cost) / 100).toFixed(2);
-      if (!name.value.trim()) name.value = o.dataset.name;
-      if (!d.value.trim() && o.dataset.desc) d.value = o.dataset.desc;
-      flag(); updateTotal(w.closest(".opt"));
-    };
-    var srch = el("button", "btn sm", "Search book"); srch.style.marginTop = "6px";
-    srch.onclick = function () {
-      var q = prompt("Search the price book for:", name.value.trim()); if (!q) return;
-      srch.disabled = true;
-      api("price", { q: q }).then(function (r) { srch.disabled = false; if (r.ok) fillSel(r.candidates || []); else alert(r.error); });
-    };
-    pb.appendChild(sel); if (S.pb) pb.appendChild(srch); w.appendChild(pb);
-    return w;
+  function readWording(w) {
+    return { title: bareTitle(w.querySelector(".oname").value), supply: w.querySelector(".supply").value(), description: w.querySelector(".odesc").value.trim(),
+             lines: w.querySelector(".olines").value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean),
+             condensed: w.querySelector(".ocond").value.trim(), conditions: w.querySelector(".oconds").value.trim(), addons: w._addons || [] };
   }
-  function field(label, cls, value, mode) {
-    var b = el("div"); var l = el("label", null, label); var i = el("input"); i.className = cls; i.value = value; i.inputMode = mode || "text"; i.autocomplete = "off";
-    b.appendChild(l); b.appendChild(i); return b;
+  function readOption(w) { var o = readWording(w), p = w._price.read(); o.labor = p.labor; o.materials = p.materials; return o; }
+  function writeupText(o) {
+    return [fullTitle(o.title, o.supply), o.description, o.lines.join("\n"), o.conditions, o.condensed ? "Condensed: " + o.condensed : ""].filter(Boolean).join("\n\n");
   }
-  function cents(v) { var n = parseFloat(String(v).replace(/[^0-9.]/g, "")); return isNaN(n) ? 0 : Math.round(n * 100); }
-  function readOption(w) {
-    return {
-      name: w.querySelector(".oname").value.trim(),
-      line_items: [].map.call(w.querySelectorAll(".li"), function (l) {
-        var sel = l.querySelector(".lpb");
-        return { name: l.querySelector(".lname").value.trim(), description: l.querySelector(".ldesc").value.trim(),
-                 quantity: parseFloat(l.querySelector(".lqty").value) || 1, unit_price: cents(l.querySelector(".lprice").value),
-                 unit_cost: cents(l.querySelector(".lcost").value), price_book_uuid: sel ? sel.value : "",
-                 candidates: sel ? [].map.call(sel.options, function (o) { return o.value ? { uuid: o.value, name: o.dataset.name, price: Number(o.dataset.price), cost: Number(o.dataset.cost), description: o.dataset.desc } : null; }).filter(Boolean) : [] };
-      })
-    };
+  function copyText(text, btn, label) {
+    function done(ok) { btn.textContent = ok ? "Copied ✓" : "Couldn’t copy"; setTimeout(function () { btn.textContent = label; }, 1800); }
+    try { navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); } catch (e) { done(false); }
   }
-  function updateTotal(w) {
-    if (!w) return;
-    var o = readOption(w);
-    var t = o.line_items.reduce(function (s, li) { return s + li.unit_price * li.quantity; }, 0);
-    w.querySelector(".total").textContent = "Total: " + money(t);
-  }
-  function renumber() { [].forEach.call($("options").children, function (w, i) { var n = w.querySelector(".oname"); if (!n.value.trim() || /^Option \d+$/.test(n.value.trim())) n.value = "Option " + (i + 1); }); }
-  $("addOpt").onclick = function () { $("options").appendChild(optionBlock({ name: "", line_items: [{ name: "", description: "", quantity: 1 }] })); renumber(); };
+  $("addOpt").onclick = function () { var b = optionBlock({}); $("options").appendChild(b); b.scrollIntoView({ behavior: "smooth", block: "center" }); };
   function rewrite(w, btn) {
-    var o = readOption(w);
-    if (!o.line_items.some(function (li) { return li.name || li.description; })) { alert("Add some text to rewrite first."); return; }
+    var o = readWording(w);
+    if (!o.description && !o.lines.length) { alert("Add some text to rewrite first."); return; }
     btn.disabled = true; btn.textContent = "Rewriting…";
-    api("rewrite", { option: o }).then(function (r) {
+    api("rewrite", { option: o }, { timeout: 90000 }).then(function (r) {
       btn.disabled = false; btn.textContent = "✨ Rewrite wording";
       if (!r.ok) { alert(r.error); return; }
-      var fresh = optionBlock(r.option); w.replaceWith(fresh); renumber();
+      // Only the wording is replaced: the supply choice, pricing and materials stay as the tech has them.
+      var g = r.option || {};
+      w.querySelector(".oname").value = bareTitle(g.title || o.title); w.querySelector(".oname").dispatchEvent(new Event("input"));
+      w.querySelector(".odesc").value = g.description || ""; w.querySelector(".olines").value = (g.lines || []).join("\n");
+      w.querySelector(".ocond").value = g.condensed || ""; w.querySelector(".oconds").value = g.conditions || "";
     });
   }
+
+  // ---------- pricing panel: labor, materials matched to the price book, margin check ----------
+  // Used inside each new option and on the "price it later" card. Nothing here touches the wording.
+  function pricingPanel(data, onTouch) {
+    var rates = S.rates, root = el("div", "pr");
+    function touched() { refresh(); if (onTouch) onTouch(); }
+
+    // labor
+    root.appendChild(el("label", null, "Labor"));
+    var lab = data.labor || {};
+    var mode = segOf([["hours", "Hours"], ["flat", "Flat price"], ["", "Not yet"]], lab.mode === "hours" || lab.mode === "flat" ? lab.mode : "", function () { showMode(); touched(); });
+    root.appendChild(mode);
+    var hrs = el("div", "nums");
+    function num(label, cls, value) { var b = el("div"); b.appendChild(el("label", null, label)); var i = el("input"); i.className = cls; i.inputMode = "decimal"; i.autocomplete = "off"; i.value = value == null ? "" : value; b.appendChild(i); i.addEventListener("input", touched); return b; }
+    hrs.appendChild(num("Techs", "ltechs", lab.techs || 1)); hrs.appendChild(num("Hours each", "lhours", lab.hours || ""));
+    root.appendChild(hrs);
+    var flat = el("div");
+    var svc = el("select"); svc.className = "lsvc";
+    function fillSvc(list) {
+      svc.innerHTML = ""; svc.appendChild(el("option", null, list.length ? "Flat rate book: pick to fill the price" : "Flat rate book: no match, type the price")).value = "";
+      list.forEach(function (c) { var op = el("option", null, c.name + " — " + money(c.price)); op.value = c.uuid; op.dataset.price = c.price; op.dataset.cost = c.cost || 0; op.dataset.name = c.name; svc.appendChild(op); });
+    }
+    fillSvc(data.services || []);
+    var flatBox = num("Price ($)", "lflat", lab.flat ? (lab.flat / 100).toFixed(2) : "");
+    var flatIn = flatBox.querySelector("input"), flatCost = Number(lab.cost) || 0, flatName = lab.service || "";
+    svc.onchange = function () { var op = svc.options[svc.selectedIndex]; if (!op || !op.value) { flatCost = 0; flatName = ""; return; } flatIn.value = (Number(op.dataset.price) / 100).toFixed(2); flatCost = Number(op.dataset.cost) || 0; flatName = op.dataset.name; touched(); };
+    flatIn.addEventListener("input", function () { if (svc.value) { svc.value = ""; } flatCost = 0; flatName = ""; });
+    var find = el("button", "btn sm", "Search the flat rate book"); find.type = "button"; find.style.marginTop = "6px";
+    find.onclick = function () {
+      var q = prompt("Search the flat rate price book for:", ""); if (!q) return;
+      find.disabled = true;
+      api("price", { q: q }).then(function (r) { find.disabled = false; if (r.ok) fillSvc(r.candidates || []); else alert(r.error); });
+    };
+    flat.appendChild(svc); flat.appendChild(flatBox); if (S.pb) flat.appendChild(find);
+    root.appendChild(flat);
+    var calc = el("div", "calc"); root.appendChild(calc);
+    function showMode() { show(hrs, mode.value() === "hours"); show(flat, mode.value() === "flat"); }
+    showMode();
+
+    // materials
+    root.appendChild(el("label", null, "Materials"));
+    var mats = el("div", "mats"); root.appendChild(mats);
+    var none = el("div", "hint", "No materials named. Add one to look it up in the price book."); root.appendChild(none);
+    function matRow(m) {
+      m = m || {};
+      var row = el("div", "mat"), group = "mat" + (++uid);
+      var top = el("div", "top");
+      var name = el("input"); name.className = "mname"; name.value = m.name || ""; name.placeholder = "Material (e.g. 1/2 angle stop)"; name.autocomplete = "off";
+      var qty = el("input"); qty.className = "mqty"; qty.inputMode = "decimal"; qty.value = m.qty || 1; qty.setAttribute("aria-label", "Quantity"); qty.addEventListener("input", touched);
+      var x = el("button", "x", "×"); x.type = "button"; x.title = "Remove material"; x.onclick = function () { row.remove(); touched(); };
+      top.appendChild(name); top.appendChild(qty); top.appendChild(x); row.appendChild(top);
+      if (m.said && m.said !== m.name) row.appendChild(el("div", "said", "Said: “" + m.said + "”"));
+      row._said = m.said || "";
+      var cands = el("div", "cands"); row.appendChild(cands);
+      var typedBox = num("Price each ($), only if you know it", "mtyped", m.src === "typed" && m.price ? (m.price / 100).toFixed(2) : ""); row.appendChild(typedBox);
+      var state = el("span", "state"); row.appendChild(state);
+      function picked() { var on = cands.querySelector("input:checked"); return on ? on.value : ""; }
+      function setState() {
+        var v = picked();
+        show(typedBox, v === "none");
+        state.className = "state " + (v === "none" ? "no" : v ? "ok" : "todo");
+        state.textContent = v === "none" ? "Not in the price book: the office prices it" : v ? "✓ Confirmed from the price book" : "Tap the right one";
+      }
+      function choice(value, title, sub, checked) {
+        var l = el("label", "choice"); var rb = el("input"); rb.type = "radio"; rb.name = group; rb.value = value; rb.checked = !!checked;
+        rb.onchange = function () { setState(); touched(); };
+        var t = el("span", null, title); if (sub) t.appendChild(el("small", null, sub));
+        l.appendChild(rb); l.appendChild(t); cands.appendChild(l); return rb;
+      }
+      function fill(list, chosen) {
+        cands.innerHTML = "";
+        (list || []).forEach(function (c) {
+          var rb = choice(c.uuid, c.name + " — " + money(c.price) + (c.uom ? " / " + c.uom : ""), [c.category, c.part ? "#" + c.part : ""].filter(Boolean).join(" · "), chosen === c.uuid);
+          rb.dataset.price = c.price; rb.dataset.cost = c.cost || 0; rb.dataset.name = c.name;
+        });
+        if (!(list || []).length) cands.appendChild(el("div", "said", m.book_ok === false ? "The material price book couldn’t be read just now." : "Nothing like it found in the price book."));
+        choice("none", "Not in the price book", "", chosen === "none");
+        setState();
+      }
+      fill(m.candidates || [], m.uuid || (m.nobook ? "none" : ""));       // nothing is picked for the tech: a match counts once it's tapped
+      var search = el("button", "btn sm", "Search the price book"); search.type = "button"; search.style.marginTop = "8px";
+      search.onclick = function () {
+        var q = name.value.trim(); if (!q) { name.focus(); return; }
+        search.disabled = true; search.textContent = "Searching…";
+        api("material", { q: q }, { timeout: 90000 }).then(function (r) { search.disabled = false; search.textContent = "Search the price book"; if (r.ok) { fill(r.candidates || [], ""); touched(); } else alert(r.error); });
+      };
+      row.appendChild(el("div")).appendChild(search);
+      row._read = function () {
+        var v = picked(), on = cands.querySelector("input:checked");
+        return { said: row._said, name: name.value.trim(), qty: parseFloat(qty.value) || 1, uuid: v, typed: v === "none" ? cents(typedBox.querySelector("input").value) : 0,
+                 price: on && v && v !== "none" ? Number(on.dataset.price) : (v === "none" ? cents(typedBox.querySelector("input").value) : 0), cost: on && v && v !== "none" ? Number(on.dataset.cost) : 0 };
+      };
+      return row;
+    }
+    (data.materials || []).forEach(function (m) { mats.appendChild(matRow(m)); });
+    var add = el("button", "btn sm", "+ Add material"); add.type = "button"; add.style.marginTop = "8px";
+    add.onclick = function () { var r = matRow({}); mats.appendChild(r); refresh(); r.querySelector(".mname").focus(); };
+    root.appendChild(el("div")).appendChild(add);
+    var margin = el("div", "margin"); root.appendChild(margin);
+
+    function read() {
+      var m = mode.value(), labor = { mode: "" };
+      var techs = Math.max(1, Math.round(parseFloat(hrs.querySelector(".ltechs").value) || 1)), hours = parseFloat(hrs.querySelector(".lhours").value) || 0;
+      if (m === "hours" && hours > 0) labor = { mode: "hours", techs: techs, hours: hours };
+      else if (m === "flat" && cents(flatIn.value) > 0) labor = { mode: "flat", flat: cents(flatIn.value), cost: flatCost, service: flatName };
+      return { labor: labor, materials: [].map.call(mats.children, function (r) { return r._read(); }).filter(function (x) { return x.name; }) };
+    }
+    // The same sums the server does (and writes to the private note): price, cost, margin against the floor.
+    function sums() {
+      var p = read(), th = p.labor.mode === "hours" ? p.labor.techs * p.labor.hours : 0;
+      var labSell = p.labor.mode === "hours" ? Math.round(th * rates.labor_rate) : p.labor.mode === "flat" ? p.labor.flat : 0;
+      var labCost = p.labor.mode === "hours" ? Math.round(th * rates.labor_cost) : p.labor.mode === "flat" ? p.labor.cost : 0;
+      var priced = p.materials.filter(function (x) { return x.price > 0; }), open = p.materials.filter(function (x) { return !(x.price > 0); });
+      var matSell = Math.round(priced.reduce(function (s, x) { return s + x.price * x.qty; }, 0)), matCost = Math.round(priced.reduce(function (s, x) { return s + x.cost * x.qty; }, 0));
+      var typed = priced.some(function (x) { return x.uuid === "none"; });
+      var known = (p.labor.mode === "hours" || (p.labor.mode === "flat" && p.labor.cost > 0)) && !typed;
+      var sell = labSell + matSell, cost = labCost + matCost;
+      return { p: p, th: th, labSell: labSell, matSell: matSell, sell: sell, cost: cost, open: open, unpicked: p.materials.filter(function (x) { return !x.uuid; }).length,
+               margin: known && sell > 0 ? (sell - cost) / sell : null, floorPrice: known ? Math.ceil(cost / (1 - rates.floor) / 100) * 100 : null };
+    }
+    function refresh() {
+      show(none, !mats.children.length);
+      var s = sums();
+      calc.textContent = s.p.labor.mode === "hours" ? (Math.round(s.th * 100) / 100) + " tech hours × " + money(rates.labor_rate) + " = " + money(s.labSell) : "";
+      var lines = [], cls = "margin";
+      if (!s.p.labor.mode && !s.p.materials.length) lines.push("No prices yet.");
+      else {
+        lines.push("Labor " + (s.p.labor.mode ? money(s.labSell) : "not priced") + (s.p.materials.length ? " · Materials " + money(s.matSell) + (s.open.length ? " (" + s.open.length + " with no price)" : "") : ""));
+        lines.push("Total so far " + money(s.sell));
+        if (s.unpicked) lines.push("⚠️ " + s.unpicked + " material" + (s.unpicked > 1 ? "s" : "") + " still to confirm.");
+        if (s.margin != null) {
+          var pct = (s.margin * 100).toFixed(1) + "%", floor = Math.round(rates.floor * 100) + "%";
+          if (s.margin + 1e-9 >= rates.floor) { cls += " good"; lines.push("Margin " + pct + " ✓ (floor " + floor + ")"); }
+          else { cls += " low"; lines.push("Margin " + pct + " is under the " + floor + " floor. " + money(s.floorPrice) + " clears it."); }
+        } else if (s.p.labor.mode) lines.push("Margin not worked out: the cost isn’t known for every part of this price.");
+      }
+      margin.className = cls; margin.textContent = lines.join("\n");
+    }
+    refresh();
+    return { el: root, read: read, sums: sums, refresh: refresh };
+  }
+
+  // ---------- write-up only, or save with prices ----------
+  function setSaveMode(priced, auto) {
+    S.priced = !!priced; if (!auto) S.modeChosen = true; else if (!priced) S.modeChosen = false;
+    [].forEach.call($("saveMode").children, function (b) { b.setAttribute("aria-pressed", String((b.dataset.priced === "1") === S.priced)); });
+    $("saveModeHint").textContent = S.priced ? "The prices in each Pricing panel go on the draft. Anything without a price is flagged for the office."
+                                             : "The work is typed up in HCP with no prices. It goes on the Needs pricing list and the office is emailed.";
+    resetSubmit();
+  }
+  [].forEach.call($("saveMode").children, function (b) { b.onclick = function () { setSaveMode(b.dataset.priced === "1", false); }; });
+  if (GR.speech) GR.micFor($("pNoteMic"), $("pNote"), {}); else show($("pNoteMic"), false);
 
   // ---------- step 2: matches ----------
   function matchButton(c, best, onPick) {
@@ -368,8 +570,11 @@
   $("changeCust").onclick = function () { show($("confirmCard"), false); show($("matchCard"), true); $("matchCard").scrollIntoView({ behavior: "smooth" }); };
 
   // ---------- step 3: confirm ----------
-  function resetSubmit() {
-    $("submit").textContent = S.target && S.target !== "new" ? "Add options to " + S.targetLabel : "Create draft estimate"; say("submitMsg", ""); $("submit").disabled = false; show($("submit"), true); show($("again"), false); S.reqId = ""; }
+  function submitLabel() {
+    var adding = S.target && S.target !== "new";
+    return S.priced ? (adding ? "Add to " + S.targetLabel + " with prices" : "Save estimate with prices") : (adding ? "Add write-up to " + S.targetLabel : "Save write-up to HCP");
+  }
+  function resetSubmit() { $("submit").textContent = submitLabel(); say("submitMsg", ""); $("submit").disabled = false; show($("submit"), true); show($("again"), false); S.reqId = ""; }
   function addressForm(prefix, f) {
     var wrap = el("div", "grid");
     [["Street", "Street", "full", f.street], ["Apt / unit", "Unit", "full", f.street_line_2], ["City", "City", "", f.city], ["State", "State", "", f.state || "PA"], ["ZIP", "Zip", "", f.zip]].forEach(function (d) {
@@ -415,7 +620,7 @@
   function setTarget(v, label) {
     S.target = v; S.targetLabel = label || "";
     show($("estDetails"), v === "new");
-    $("submit").textContent = v === "new" ? "Create draft estimate" : "Add options to " + label;
+    $("submit").textContent = submitLabel();
   }
   function loadTargets(c) {
     setTarget("new"); show($("targetWrap"), false); $("targetChoices").innerHTML = ""; say("targetMsg", "");
@@ -463,11 +668,20 @@
   function need(ids) { var miss = ids.filter(function (id) { var e = $(id); var bad = !e.value.trim(); e.classList.toggle("missing", bad); return bad; }); return miss.length === 0; }
   function submit() {
     if ($("submit").disabled) return;
-    var options = [].map.call($("options").children, readOption).map(function (o) { o.line_items = o.line_items.filter(function (li) { return li.name; }); return o; }).filter(function (o) { return o.line_items.length; });
-    if (!options.length) { say("submitMsg", "❌ Add at least one option with a named line item.", "err"); return; }
-    var unpriced = []; options.forEach(function (o) { o.line_items.forEach(function (li) { if (!(li.unit_price > 0)) unpriced.push(o.name + " › " + li.name); }); });
-    if (unpriced.length && !confirm("These lines have no price:\n" + unpriced.join("\n") + "\n\nCreate the draft anyway? (You can price it in HCP.)")) return;
-    var data = { estimate: { options: options, message: $("eMsg").value.trim(), job_type_id: $("jType").value, business_unit_id: $("jUnit").value,
+    var options = [].map.call($("options").children, readOption).filter(function (o) { return o.description || o.lines.length; });
+    if (!options.length) { say("submitMsg", "❌ Add a description or line items to at least one option.", "err"); return; }
+    if (S.priced) {
+      // Saving with prices: say plainly what still has none before it goes.
+      var open = [];
+      [].forEach.call($("options").children, function (w) {
+        var s = w._price.sums(), name = fullTitle(w.querySelector(".oname").value, w.querySelector(".supply").value()), miss = [];
+        if (!s.p.labor.mode) miss.push("labor");
+        if (s.open.length) miss.push(s.open.length + " material" + (s.open.length > 1 ? "s" : ""));
+        if (miss.length) open.push(name + ": " + miss.join(", "));
+      });
+      if (open.length && !confirm("No price yet on:\n" + open.join("\n") + "\n\nSave anyway? Those are flagged for the office and it stays on the Needs pricing list.")) return;
+    }
+    var data = { estimate: { options: options, priced: S.priced, private_notes: $("pNote").value.trim(), message: $("eMsg").value.trim(), job_type_id: $("jType").value, business_unit_id: $("jUnit").value,
                              employee_id: $("jEmp").value, visit_date: $("vDate").value, visit_time: $("vTime").value, arrival: 0 } };
     if (data.estimate.visit_time && !data.estimate.visit_date) { say("submitMsg", "❌ Pick a date for that visit time.", "err"); return; }
     if (S.isNew) {
@@ -483,11 +697,11 @@
     }
     if (!S.reqId) S.reqId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     data.req_id = S.reqId;
-    var adding = !!data.estimate_id; var label = adding ? "Add options to " + S.targetLabel : "Create draft estimate";
-    var b = $("submit"); b.disabled = true; b.textContent = adding ? "Adding…" : "Creating…"; say("submitMsg", "");
-    api("create", data).then(function (r) {
+    var label = submitLabel();
+    var b = $("submit"); b.disabled = true; b.textContent = "Saving…"; say("submitMsg", "");
+    api("create", data, { timeout: 120000 }).then(function (r) {
       b.textContent = label;
-      if (r.ok) { say("submitMsg", r.message, "ok"); show(b, false); show($("again"), true); GR.drop("grDraft:estimate"); recent(r.message.split("\n").slice(0, 2).join(" — ")); return; }
+      if (r.ok) { say("submitMsg", r.message, "ok"); show(b, false); show($("again"), true); GR.drop("grDraft:estimate"); recent(r.message.split("\n").slice(0, 2).join(" — ")); if (r.pending) renderNeeds(r.pending); return; }
       b.disabled = false; if (!r.net) S.reqId = "";
       if (r.created_customer) { var keepAddr = S.isNew ? readAddress("na") : null; openExisting(r.created_customer);
         if (keepAddr && S.addr === "new") { ["Street", "Unit", "City", "State", "Zip"].forEach(function (k, i) { $("xa" + k).value = [keepAddr.street, keepAddr.street_line_2, keepAddr.city, keepAddr.state, keepAddr.zip][i] || ""; }); } }
@@ -497,9 +711,86 @@
   $("again").onclick = function () {
     S.fields = null; S.est = null; S.cust = null; resetSubmit(); setTarget("new"); show($("targetWrap"), false);
     $("heard").value = ""; $("eMsg").value = ""; $("vDate").value = ""; $("vTime").value = ""; $("jEmp").value = S.me; $("searchBox").value = "";
-    $("jType").value = ""; $("jUnit").value = ""; $("options").innerHTML = ""; GR.saveDrafts();
+    $("jType").value = ""; $("jUnit").value = ""; $("options").innerHTML = ""; $("pNote").value = ""; S.modeChosen = false; GR.saveDrafts();
     say("talkMsg", ""); show($("matchCard"), false); show($("confirmCard"), false);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // ---------- needs pricing: write-ups saved with no price, priced later by anyone ----------
+  function renderNeeds(list) {
+    S.pending = Array.isArray(list) ? list : [];
+    var box = $("needList"); box.innerHTML = "";
+    $("needTitle").textContent = "Needs pricing (" + S.pending.length + ")";
+    S.pending.forEach(function (e) {
+      var b = el("button", "need"); b.type = "button";
+      b.appendChild(el("b", null, (e.customer || "Customer") + (e.number ? " · Estimate #" + e.number : "")));
+      b.appendChild(el("span", null, e.options.map(function (o) { return o.name + " (" + (o.needs || []).join(", ") + ")"; }).join("; ")));
+      b.appendChild(el("span", null, [e.address, e.by ? "by " + e.by : "", e.when].filter(Boolean).join(" · ")));
+      b.onclick = function () { openDraft(e.id); };
+      box.appendChild(b);
+    });
+    show($("needCard"), S.pending.length > 0 && !P.id);
+  }
+  function closePrice() { P.id = ""; P.draft = null; show($("priceCard"), false); renderNeeds(S.pending); }
+  $("priceClose").onclick = closePrice;
+  function openDraft(id) {
+    if (P.busy) return;
+    P.busy = true; P.id = id; P.draft = null;
+    show($("needCard"), false); show($("priceCard"), true); $("priceOpts").innerHTML = ""; $("priceNote").value = "";
+    $("priceTitle").textContent = "Price this estimate"; $("priceWho").textContent = "";
+    say("priceSaveMsg", ""); show($("priceSave"), false); show($("priceNoteWrap"), false); show($("priceDrop"), false);
+    say("priceMsg", "Reading it from HCP and matching the materials… (up to 20 seconds)", "busy");
+    $("priceCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    api("draft", { estimate_id: id }, { timeout: 120000 }).then(function (r) {
+      P.busy = false;
+      if (P.id !== id) return;
+      if (!r.ok) { say("priceMsg", "❌ " + r.error, "err"); if (!r.net) api("pending", {}).then(function (x) { if (x.ok) S.pending = x.pending || []; }); return; }
+      P.draft = r; say("priceMsg", "");
+      $("priceTitle").textContent = "Price Estimate " + (r.number ? "#" + r.number : "");
+      $("priceWho").textContent = [r.customer, r.address, r.by ? "written up by " + r.by : "", r.when].filter(Boolean).join(" · ");
+      if (r.note) say("priceMsg", "Note from the tech: " + r.note, "warn");
+      var box = $("priceOpts");
+      r.options.forEach(function (o) {
+        var w = el("div", "opt"); w.dataset.id = o.id;
+        w.appendChild(el("b", null, o.name));
+        if (o.gone) { w.appendChild(el("div", "hint", "This option is no longer on the estimate in HCP.")); box.appendChild(w); return; }
+        var now = o.lines.map(function (l) { return l.name + " " + money(l.unit_price * l.quantity); }).join(" · ");
+        w.appendChild(el("div", "shows", "In HCP now: " + (now || "no lines")));
+        var det = el("details"); det.appendChild(el("summary", null, "See the write-up"));
+        det.appendChild(el("div", "wording", (o.lines[0] && o.lines[0].description) || "(no wording on the first line)")); w.appendChild(det);
+        var panel = pricingPanel({ labor: o.labor, materials: o.materials, services: [] }, null);
+        w.appendChild(panel.el); w._price = panel;
+        box.appendChild(w);
+      });
+      show($("priceSave"), r.options.some(function (o) { return !o.gone; })); show($("priceNoteWrap"), true); show($("priceDrop"), true);
+      $("priceSave").disabled = false;
+    });
+  }
+  $("priceSave").onclick = function () {
+    if (!P.draft || $("priceSave").disabled) return;
+    var opts = [], open = [];
+    [].forEach.call($("priceOpts").children, function (w) {
+      if (!w._price) return;
+      var p = w._price.read(), s = w._price.sums();
+      if (!p.labor.mode && !s.matSell) return;                 // nothing entered for this option: leave it as it is
+      if (s.unpicked) open.push(w.querySelector("b").textContent + ": " + s.unpicked + " material" + (s.unpicked > 1 ? "s" : "") + " not confirmed");
+      opts.push({ id: w.dataset.id, labor: p.labor, materials: p.materials });
+    });
+    if (!opts.length) { say("priceSaveMsg", "❌ Nothing to save yet. Enter the labor or confirm a material.", "err"); return; }
+    if (open.length && !confirm("Still to confirm:\n" + open.join("\n") + "\n\nSave the rest? It stays on the list until everything has a price.")) return;
+    var b = $("priceSave"); b.disabled = true; b.textContent = "Saving…"; say("priceSaveMsg", "");
+    api("priceit", { estimate_id: P.id, options: opts, private_notes: $("priceNote").value.trim() }, { timeout: 120000 }).then(function (r) {
+      b.textContent = "Save prices to HCP";
+      if (r.pending) S.pending = r.pending;
+      if (!r.ok) { b.disabled = false; say("priceSaveMsg", "❌ " + r.error, "err"); return; }
+      say("priceSaveMsg", r.message, "ok"); show(b, false); show($("priceNoteWrap"), false); show($("priceDrop"), false); $("priceOpts").innerHTML = "";
+      recent(r.message.split("\n")[0]);
+      $("needTitle").textContent = "Needs pricing (" + S.pending.length + ")";
+    });
+  };
+  $("priceDrop").onclick = function () {
+    if (!P.id || !confirm("Take this estimate off the Needs pricing list? Nothing changes in HCP.")) return;
+    api("dismiss", { estimate_id: P.id }).then(function (r) { if (!r.ok) { say("priceSaveMsg", "❌ " + r.error, "err"); return; } S.pending = r.pending || []; closePrice(); });
   };
 })();
 </script>
