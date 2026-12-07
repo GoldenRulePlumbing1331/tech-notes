@@ -505,6 +505,12 @@ saved separately:
 3. **Private notes** (office only). Their own box. They go to the estimate's private note and each option's private
    note in HCP, together with the itemized materials, hours and margin. None of it is on the customer lines.
 
+**Customer, or an estimate number.** The top row is Find for me / Repeat / New / **Estimate #**. With Estimate #, the
+tech types the number and says the work: no customer lookup, the estimate's own customer is used and the write-up is
+added to that estimate as a new option. Saying "add this to estimate 2224" does the same in Find for me, and the
+search box under the matches takes a number too ("2224", "#2224", "est 2224"). HCP can't filter estimates by number,
+so the script reads the newest page and jumps to the page the number should be on.
+
 **Write-up now, price later.** "Write-up only, price later" saves the draft to HCP with $0 lines, so the work is typed
 up on site even when the price isn't settled. It goes on the **Needs pricing** list at the top of the Estimate page
 and the office is emailed (`PRICING_ALERT_TO`). Anyone opens it from that list later, prices it, and the job price goes
@@ -540,6 +546,6 @@ takeoffs with estimated costs, plan/photo takeoffs, good/as priced/bad brackets,
 (the API has no terms field). Those stay a chat job in the HCP Integration project, with the Estimator handoff file.
 Past Estimate Descriptions entries aren't matched word for word either: the handoff has their index, not their text.
 
-**Checks**: `node estimate-server.js ..` (51: wording rules, material matching, saving with and without prices,
+**Checks**: `node estimate-server.js ..` (62: wording rules, material matching, saving with and without prices,
 pricing later, the list, the email; HCP and the AI faked) and the Estimate part of `node flows.js ..`.
 
