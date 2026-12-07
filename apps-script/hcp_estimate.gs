@@ -1948,3 +1948,21 @@ function probeOptionFields() {
   console.log('PROBE texts HCP kept anywhere on the estimate: ' + ((all.match(/PROBE-[A-M]/g) || []).filter((x, i, a) => a.indexOf(x) === i).join(', ') || 'none'));
   console.log(`Open Estimate ${back.estimate_number} in HCP → each option → pencil: is anything in "Option description"? Then archive it.`);
 }
+
+/**
+ * Run from the editor. READ-ONLY: shows what HCP has for one estimate's options — which ones this script would treat
+ * as empty (and so write into) and what the line item read returns for each. Set the estimate number below.
+ */
+function checkEstimateOptions() {
+  const NUMBER = '2380';
+  const hit = esFindEstimate_(NUMBER);
+  if (!hit) { console.log('No estimate ' + NUMBER); return; }
+  const est = hcp_('get', '/estimates/' + encodeURIComponent(hit.id));
+  console.log(`Estimate ${est.estimate_number} (${est.work_status}): ${(est.options || []).length} option(s)`);
+  (est.options || []).forEach((o, i) => {
+    const res = UrlFetchApp.fetch(ES.BASE + `/estimates/${encodeURIComponent(est.id)}/options/${encodeURIComponent(o.id)}/line_items?page=1&page_size=100`,
+      { method: 'get', headers: { Authorization: 'Token ' + apiKey_(), Accept: 'application/json' }, muteHttpExceptions: true });
+    console.log(`${i + 1}. "${o.name}" id ${o.id} · number ${o.option_number} · status ${o.status} · approval ${o.approval_status} · total ${o.total_amount}\n   line_items → ${res.getResponseCode()} ${res.getContentText().slice(0, 260).replace(/\s+/g, ' ')}`);
+  });
+  console.log('Treated as empty: ' + (esEmptyOptions_(est).map(o => `"${o.name}" ${o.id}`).join(', ') || 'none'));
+}
