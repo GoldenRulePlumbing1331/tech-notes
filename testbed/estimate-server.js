@@ -5,7 +5,7 @@ const ROOT = process.argv[2] || "..";
 
 const store = {}, cacheStore = {}, mail = [], calls = [], notes = [];
 let reply = "", aiCalls = [], replyFn = null;
-const uploads = [];
+const uploads = [], modelCalls = [], modelReplies = [];
 const props = { getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { if (String(v).length > 9000) throw new Error("property too big"); store[k] = String(v); },
   setProperties: o => Object.keys(o).forEach(k => props.setProperty(k, o[k])), deleteProperty: k => { delete store[k]; }, getProperties: () => Object.assign({}, store) };
 const cache = { get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { if (String(v).length > 100000) throw new Error("cache value too big"); cacheStore[k] = String(v); },
@@ -17,7 +17,8 @@ const ctx = { console: { log() {}, warn() {} },
   Utilities: { formatDate: (d, tz, f) => /yyyy-MM-dd/.test(f) ? "2026-12-07" : /yyyyMMdd_HHmm/.test(f) ? "20261207_1445" : "Mon Dec 7, 12:40 PM", parseDate: () => new Date(), sleep() {},
                base64Decode: b => Buffer.from(b, "base64"), newBlob: (bytes, mime, name) => ({ bytes, mime, name }) },
   Session: { getScriptTimeZone: () => "America/New_York" }, ContentService: {},
-  UrlFetchApp: { fetch: (url, o) => { uploads.push({ url, file: o.payload && o.payload.file, auth: o.headers.Authorization }); return { getResponseCode: () => 202, getContentText: () => '{"estimate_url":"x"}' }; } },
+  UrlFetchApp: { fetch: (url, o) => { if (/api\.anthropic\.com/.test(url)) { const body = JSON.parse(o.payload); modelCalls.push(body); const r = modelReplies.shift() || { code: 200, body: { stop_reason: "end_turn", content: [{ type: "text", text: "{}" }] } }; return { getResponseCode: () => r.code, getContentText: () => JSON.stringify(r.body) }; }
+    uploads.push({ url, file: o.payload && o.payload.file, auth: o.headers.Authorization }); return { getResponseCode: () => 202, getContentText: () => '{"estimate_url":"x"}' }; } },
   MailApp: { sendEmail: (to, subject, body) => { mail.push({ to, subject, body }); } } };
 vm.createContext(ctx);
 
@@ -80,8 +81,8 @@ function fakeHcp(method, p, body) {
 ctx.__hcp = fakeHcp;
 ctx.__ai = (system, user) => { aiCalls.push({ system, user }); return replyFn ? replyFn(system, user) : reply; };
 vm.runInContext(fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
-  "\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
-  "this.t = { esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, esNote_, esWhoNote_, esRoundUp_, esMargin_, esNeeds_, esPricingIn_, esOptionNote_ };", ctx);
+  "\nconst __realClaude = esClaude_;\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
+  "this.t = { esPromptText: () => esPrompt_(esJobFields_()), esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, realClaude: __realClaude, esNote_, esWhoNote_, esRoundUp_, esMargin_, esNeeds_, esPricingIn_, esOptionNote_ };", ctx);
 const t = ctx.t;
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
@@ -306,6 +307,45 @@ ok("a long note is cut at a whole line, never mid line", (() => { const n = t.es
 reply = JSON.stringify({ title: "Toilet Replacement (HO Supplied)", supply: "HO", description: "Golden Rule will replace the toilet. Tested for leaks.", lines: ["Remove toilet", "Set toilet", "Test and cleanup"], condensed: "Replace toilet.", conditions: "" });
 w = t.esRewrite_({ title: "toilet swap", supply: "GR", description: "swap toilet", lines: "pull old\nset new", condensed: "", conditions: "" });
 ok("rewrite: wording polished, the tech's supply choice stands", w.title === "Toilet Replacement" && w.supply === "GR" && w.lines.length === 3 && !/not responsible/.test(w.conditions), w);
+
+/* ---- the model call itself: thinking off, a cut off answer asked for again with more room ---- */
+{
+  store.ANTHROPIC_API_KEY = "k";
+  const ES_MULTI = "Each option on this estimate is priced individually as a standalone job. If you choose to move forward with more than one of the jobs listed, the combined total will be less than the sum of the individual prices, since the work can be completed in a single visit. Let us know which jobs you would like to have done and we will provide a revised total.";
+  modelCalls.length = 0; modelReplies.length = 0;
+  modelReplies.push({ code: 200, body: { stop_reason: "end_turn", content: [{ type: "text", text: '{"options":[]}' }] } });
+  let out = t.realClaude("sys", "said", 6000);
+  ok("model call: thinking is turned off so the whole limit is for the answer", out === '{"options":[]}' && modelCalls.length === 1 && modelCalls[0].thinking && modelCalls[0].thinking.type === "disabled" && modelCalls[0].max_tokens === 6000);
+  modelCalls.length = 0;
+  modelReplies.push({ code: 200, body: { stop_reason: "max_tokens", content: [{ type: "text", text: '{"options":[{"ti' }] } }, { code: 200, body: { stop_reason: "end_turn", content: [{ type: "text", text: '{"options":[1,2,3,4]}' }] } });
+  out = t.realClaude("sys", "said", 6000);
+  ok("model call: an answer that was cut off is asked for once more with double the room", out === '{"options":[1,2,3,4]}' && modelCalls.length === 2 && modelCalls[1].max_tokens === 12000);
+  modelCalls.length = 0;
+  modelReplies.push({ code: 400, body: { error: { message: '"thinking.type.disabled" is not supported for this model.' } } }, { code: 200, body: { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "…" }, { type: "text", text: "{}" }] } });
+  out = t.realClaude("sys", "said", 1500);
+  ok("model call: if thinking can't be turned off, it asks again with room for the thinking", out === "{}" && modelCalls.length === 2 && !modelCalls[1].thinking && modelCalls[1].max_tokens === 6000);
+  modelCalls.length = 0;
+  modelReplies.push({ code: 200, body: { stop_reason: "max_tokens", content: [{ type: "thinking", thinking: "…" }] } }, { code: 529, body: { error: { message: "overloaded" } } });
+  ok("model call: nothing usable comes back as null, not as an empty answer", t.realClaude("sys", "said", 1500) === null);
+  ok("write-up prompt: the customer note and the several jobs flag are asked for once, not written into each option", /returned ONCE, in "customer_note"/.test(t.esPromptText()) && /separate_jobs/.test(t.esPromptText()) && /Material allowance/.test(t.esPromptText()) && /"3 man hours" with no tech count = techs 1, hours 3/.test(t.esPromptText()));
+  // four separate jobs with the tech's own terms for doing more than one: every option ends with that note, once
+  const four = n => ({ title: "Job " + n, supply: n > 2 ? "HO" : "LABOR", description: "Work for job " + n + ". Tested for leaks.", lines: ["Do the work", "Test and cleanup"], condensed: "Job " + n + ".",
+    conditions: n === 1 ? "" : n === 2 ? ES_MULTI + "\n\nNote to customer: If multiple jobs are done during the same visit, the price will be reduced by $25 for each additional job after the first." : "Homeowner supplied: Golden Rule is not responsible for equipment defects, missing components, or manufacturer warranty on customer provided fixtures.\n\nAccess opened: Repair or finishing of drywall, ceiling, tile, or paint at access openings is not included.",
+    materials: n === 4 ? [{ said: "$75 in material", name: "Sink mounting materials allowance", qty: 1 }, { said: "p trap", name: "1 1/4 p trap", qty: 1 }] : [], hours: n === 4 ? 3 : null, techs: n === 4 ? 1 : null });
+  reply = JSON.stringify({ customer_note: "Note to customer: If multiple jobs are done during the same visit, the price will be reduced by $25 for each additional job after the first.", separate_jobs: true, private_notes: "Material allowance: up to $75 our cost, needs a marked up price", options: [1, 2, 3, 4].map(four) });
+  let pr = t.esParse_("four jobs", "new").estimate;
+  const note = "If multiple jobs are done during the same visit, the price will be reduced by $25 for each additional job after the first.";
+  ok("customer note: on every option exactly once, as its last paragraph, with no label", pr.options.length === 4 && pr.options.every(o => o.conditions.split("\n\n").pop() === note && o.conditions.split(note).length === 2), pr.options.map(o => o.conditions));
+  ok("customer note: the standard several jobs wording is not doubled up with the tech's own terms", pr.options.every(o => !/priced individually as a standalone job/.test(o.conditions)));
+  ok("conditions: labels in front of the standard wording are taken off", pr.options[2].conditions.indexOf("Golden Rule is not responsible for equipment defects") === 0 && /\n\nRepair or finishing of drywall/.test(pr.options[2].conditions) && !/Homeowner supplied:|Access opened:/.test(pr.options[2].conditions));
+  ok("a material allowance in dollars is not turned into a part; real parts stay", pr.options[3].materials.length === 1 && pr.options[3].materials[0].name === "1 1/4 p trap" && pr.options[3].hours === 3 && /Material allowance: up to \$75 our cost/.test(pr.private_notes));
+  reply = JSON.stringify({ customer_note: "", separate_jobs: true, options: [1, 2].map(four) });
+  pr = t.esParse_("two jobs", "new").estimate;
+  ok("several separate jobs, no terms given: every option ends with the standard wording", pr.options.every(o => o.conditions.split("\n\n").pop() === ES_MULTI && o.conditions.split("priced individually").length === 2), pr.options.map(o => o.conditions));
+  reply = JSON.stringify({ customer_note: "", separate_jobs: false, options: [1, 2].map(four) });
+  pr = t.esParse_("two ways", "new").estimate;
+  ok("two ways to do the same job: no several jobs wording is added", pr.options.every(o => !/priced individually/.test(o.conditions)));
+}
 
 /* ---- needs pricing: every estimate from the last 7 days with no price, whoever made it; Disregard takes one off ---- */
 {

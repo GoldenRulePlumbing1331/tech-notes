@@ -341,7 +341,7 @@
       if (!r.ok) { say("talkMsg", "❌ " + r.error, "err"); return; }
       S.fields = r.fields || {}; S.est = r.estimate || { options: [] };
       fillEstimate(S.est);
-      if (reading.length && S.est.photos_read === false) say("pbMsg", "The photo" + (reading.length > 1 ? "s" : "") + " couldn’t be read this time, so the write-up is from what you said. " + (reading.length > 1 ? "They are" : "It is") + " still attached when you save.", "warn");
+      if (reading.length && S.est.photos_read === false && S.est.ai !== false) say("pbMsg", "The photo" + (reading.length > 1 ? "s" : "") + " couldn’t be read this time, so the write-up is from what you said. " + (reading.length > 1 ? "They are" : "It is") + " still attached when you save.", "warn");
       if (r.estimate_hit) { say("talkMsg", ""); $("matchList").innerHTML = ""; useEstimate(r.estimate_hit); return; }
       if (r.estimate_miss) {
         say("talkMsg", "No estimate #" + r.estimate_miss + " found in HCP. Check the number, or look the customer up below.", "warn");
@@ -379,7 +379,7 @@
     $("jType").value = est.job_type_id || ""; if ($("jType").value !== (est.job_type_id || "")) $("jType").value = "";
     $("jUnit").value = est.business_unit_id || ($("jType").value && S.usualUnit[$("jType").value]) || "";
     $("vDate").value = est.visit_date || ""; $("vTime").value = est.visit_time || "";
-    say("pbMsg", est.ai === false ? "The write-up didn’t come back, so what you said is in the description as is. Fix it up, or tap Rewrite wording." : "", "warn");
+    say("pbMsg", est.ai === false ? "The write-up didn’t come back, so what you said is in the description as is. Tap Write it up to try again, or fix it up here." : "", "warn");
     var box = $("options"); box.innerHTML = "";
     (est.options || []).forEach(function (o) { box.appendChild(optionBlock(o)); });
     if (!box.children.length) box.appendChild(optionBlock({}));
