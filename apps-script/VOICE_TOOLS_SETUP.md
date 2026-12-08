@@ -604,3 +604,22 @@ Checked on Test Customer (#1224, #2383) and in HCP's own "Edit option" box (penc
   `probeNoteBreaks()` and `scanNoteBreaks()` (how HCP stores and shows line breaks in notes).
 - Test Customer #2383 now carries the probe options and notes from these checks (two of the notes show `<br>` as text,
   from the five minutes that format was live). Archive it with #2378 and #2379.
+
+## Estimate — what the job price can be (2026-12-07, late)
+
+The one price on the customer's line is always ONE of these, picked under **Job price** on the page:
+
+| Source | Price | Rounded? |
+|---|---|---|
+| **Flat price**, typed | exactly what was typed | no |
+| **Flat price**, picked from the flat rate price book | the price book price | no |
+| **Hours + materials** (the recommended price) | hours × the labor rate + each material at its marked up price book price (tax and markup in) | yes: up to the next amount ending in **25 or 75**, whichever comes first ($769.00 → $775.00, $695.70 → $725.00, $775.00 stays, $775.01 → $825.00) |
+
+- A flat price is the **whole job price**: materials listed with it are not added on top. They still show (our cost /
+  marked up) and count toward cost and margin, and a part with no price no longer puts a flat priced estimate on the
+  needs pricing list.
+- Margin and the "under the floor" check use the final (rounded) price. The price that clears the floor is rounded the
+  same way.
+- The private note shows the working: `RECOMMENDED: labor $450.00 + materials $319.00 = $769.00, rounded up to $775.00`,
+  or `FLAT PRICE: $610.00 (price book: …). Materials are not added to it.`
+- `esRoundUp_()` in the script and `roundUp()` on the page are the same sum; the server's is the one saved.

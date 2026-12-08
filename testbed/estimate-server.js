@@ -80,7 +80,7 @@ ctx.__hcp = fakeHcp;
 ctx.__ai = (system, user) => { aiCalls.push({ system, user }); return replyFn ? replyFn(system, user) : reply; };
 vm.runInContext(fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
   "\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
-  "this.t = { esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, esNote_, esWhoNote_ };", ctx);
+  "this.t = { esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, esNote_, esWhoNote_, esRoundUp_, esMargin_, esNeeds_, esPricingIn_, esOptionNote_ };", ctx);
 const t = ctx.t;
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
@@ -157,28 +157,28 @@ calls.length = 0;
 r = t.esPriceIt_({ estimate_id: waitingId, private_notes: "Priced at the shop.", options: [{ id: d.options[0].id, labor: { mode: "hours", techs: 1, hours: 2 }, materials: [{ name: "wax ring", qty: 1, uuid: "m6" }, { name: "1/2 quarter turn angle stop", qty: 2, uuid: "m3", price: 1 }] }] }, "TJ Lasco");
 L = EST[waitingId].options[0].lines;
 const put = calls.filter(x => x.method === "put")[0];
-ok("price later: the customer line is ONE price for the job (labor + materials), quantity 1", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 2 * 15000 + 900 + 2 * 1850, r.error || L[0]);
+ok("price later: the customer line is ONE price for the job (labor + materials), quantity 1", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 37500, r.error || L[0]);   // $346.00 worked out, rounded up to $375.00
 ok("price later: materials come from the book whatever the phone sent; cost is the loaded labor cost + book cost", L[0].unit_cost === 2 * 10000 + 310 + 2 * 760, L[0]);
 ok("price later: the same line sent back with its id, wording untouched, nothing added", put && put.body.line_items.length === 1 && put.body.line_items.every(li => li.id) && L.map(l => l.id).join() === lineIds && L[0].description === wording && !/Materials|Labor/.test(L.map(l => l.name).join()));
 ok("price later: off the list once fully priced, and no second email", t.esPending_().length === 0 && mail.length === 1 && r.done === true && /off the needs pricing list/.test(r.message), r.message);
 n = notes.filter(x => x.est === waitingId).slice(-2);
-ok("price later: margin and who priced it go to the private note", /Priced by TJ Lasco/.test(n[0].content) && / \n \nPRICE \$346\.00 · COST \$218\.30 · MARGIN 36\.9% \n \nLABOR: 1 tech × 2 hr at \$150\.00 = \$300\.00 \nMATERIALS: marked up \$46\.00 · our cost \$18\.30 \n/.test(n[0].content) && n[1].content === "NOTE FROM TJ Lasco: Priced at the shop." , n.map(x => x.content));
+ok("price later: margin and who priced it go to the private note", /Priced by TJ Lasco/.test(n[0].content) && / \n \nPRICE \$375\.00 · COST \$218\.30 · MARGIN 41\.8% \n \nRECOMMENDED: labor \$300\.00 \+ materials \$46\.00 = \$346\.00, rounded up to \$375\.00 \nLABOR: 1 tech × 2 hr at \$150\.00 = \$300\.00 \nMATERIALS: marked up \$46\.00 · our cost \$18\.30 \n/.test(n[0].content) && n[1].content === "NOTE FROM TJ Lasco: Priced at the shop." , n.map(x => x.content));
 
 /* ---- save with prices now ---- */
 mail.length = 0;
 r = t.esCreate_({ req_id: "r2", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 2, hours: 3 } })] } }, "Kyle Hunt");
 e = lastEst(); L = e.options[0].lines;
-ok("priced now: one line at the job total (6 tech hours + materials), no hours or rate on it", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 6 * 15000 + 4600 && L[0].unit_cost === 6 * 10000 + 310 + 2 * 760 && /\$946\.00/.test(r.message), r.message);
+ok("priced now: one line at the job total (6 tech hours + materials), no hours or rate on it", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 97500 && L[0].unit_cost === 6 * 10000 + 310 + 2 * 760 && /: \$975\.00 \(\$946\.00 rounded up\)/.test(r.message), r.message);
 ok("priced now: not on the list, nobody emailed, note has no NEEDS PRICING", t.esPending_().length === 0 && mail.length === 0 && !/NEEDS PRICING/.test(e.note));
 r = t.esCreate_({ req_id: "r3", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ said: "wax ring", name: "wax ring", qty: 1, uuid: "m6" }, { said: "disposal", name: "garbage disposal 1/2 hp", qty: 1, uuid: "none" }] })] } }, "Kyle Hunt");
 e = lastEst(); L = e.options[0].lines; pend = t.esPending_();
-ok("priced now, one part not in the book: the rest is priced, the part is flagged, not guessed", r.ok && L.length === 1 && L[0].unit_price === 15000 + 900 && pend.length === 1 && pend[0].options[0].needs.join() === "1 material" && mail.length === 1 && /garbage disposal 1\/2 hp \(not in the price book\)/.test(mail[0].body) && /still needs 1 material/.test(r.message), [r.message, pend]);
+ok("priced now, one part not in the book: the rest is priced, the part is flagged, not guessed", r.ok && L.length === 1 && L[0].unit_price === 17500 && pend.length === 1 && pend[0].options[0].needs.join() === "1 material" && mail.length === 1 && /garbage disposal 1\/2 hp \(not in the price book\)/.test(mail[0].body) && /still needs 1 material/.test(r.message), [r.message, pend]);
 n = notes.filter(x => x.est === e.id)[0];
-ok("margin worked out from the book cost and the loaded labor cost", /PRICE \$159\.00 · COST \$103\.10 · MARGIN 35\.2% \n/.test(n.content), n.content);
+ok("margin worked out from the book cost and the loaded labor cost", /PRICE \$175\.00 · COST \$103\.10 · MARGIN 41\.1% \n/.test(n.content), n.content);
 d = t.esDraft_(e.id);
 r = t.esPriceIt_({ estimate_id: e.id, options: [{ id: d.options[0].id, labor: { mode: "" }, materials: [{ name: "wax ring", qty: 1, uuid: "m6" }, { name: "garbage disposal 1/2 hp", qty: 1, uuid: "none", typed: 18900 }] }] }, "TJ Lasco");
 L = EST[e.id].options[0].lines;
-ok("price later, part typed by hand: added into the job price, labor priced earlier still counted, marked as typed", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 15000 + 900 + 18900 && t.esPending_().length === 0 && /PRICE TYPED BY TECH/.test(notes[notes.length - 1].content), [r.message || r.error, L]);
+ok("price later, part typed by hand: added into the job price, labor priced earlier still counted, marked as typed", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 37500 && /\$375\.00 \(\$348\.00 rounded up\)/.test(r.message) && t.esPending_().length === 0 && /PRICE TYPED BY TECH/.test(notes[notes.length - 1].content), [r.message || r.error, L]);
 
 /* ---- flat price, HO supplied, add to an existing estimate ---- */
 mail.length = 0;
@@ -189,7 +189,7 @@ ok("HO supplied option carries the disclaimer on the customer line", /Golden Rul
 
 r = t.esCreate_({ req_id: "r6", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ title: "Tankless Water Heater Replacement", labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ said: "navien", name: "Navien tankless", qty: 1, uuid: "m8" }] })] } }, "Kyle Hunt");
 n = notes.filter(x => x.est === lastEst().id)[0];
-ok("under the 30% floor is called out with the price that clears it", r.ok && /MARGIN 11\.6% \n⚠️ UNDER the 30% floor: \$2,715\.00 clears it \n/.test(n.content), n.content);
+ok("under the 30% floor is called out with the price that clears it", r.ok && /MARGIN 12\.6% \n⚠️ UNDER the 30% floor: \$2,725\.00 clears it \n/.test(n.content), n.content);
 
 /* ---- list housekeeping ---- */
 store.PRICING_ALERT_TO = "none";
@@ -266,7 +266,7 @@ t.esDismiss_(e.id, "test");
 EST.hcp_made = { id: "hcp_made", estimate_number: "2382", customer: { id: "c1", first_name: "John", last_name: "Doe" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, options: [{ id: "optE", name: "Option #1", lines: [] }] };
 let nBefore = notes.length;
 r = t.esCreate_({ req_id: "r11", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Laundry Tub Faucet Replacement", labor: { mode: "hours", techs: 1, hours: 2 }, materials: [] })] } }, "Kyle Hunt");
-ok("empty Option #1: the write-up is put into it, no second option", r.ok && EST.hcp_made.options.length === 1 && EST.hcp_made.options[0].lines.length === 1 && EST.hcp_made.options[0].lines[0].name === "Laundry Tub Faucet Replacement (GR Supplied)" && EST.hcp_made.options[0].lines[0].unit_price === 30000 && /Written into Option #1 on Estimate 2382/.test(r.message) && /By hand in HCP \(pencil on the option\): rename "Option #1" to: Laundry Tub Faucet Replacement \(GR Supplied\)/.test(r.message), r.message || r.error);
+ok("empty Option #1: the write-up is put into it, no second option", r.ok && EST.hcp_made.options.length === 1 && EST.hcp_made.options[0].lines.length === 1 && EST.hcp_made.options[0].lines[0].name === "Laundry Tub Faucet Replacement (GR Supplied)" && EST.hcp_made.options[0].lines[0].unit_price === 32500 && /Written into Option #1 on Estimate 2382/.test(r.message) && /By hand in HCP \(pencil on the option\): rename "Option #1" to: Laundry Tub Faucet Replacement \(GR Supplied\)/.test(r.message), r.message || r.error);
 ok("empty Option #1: photos and the private note go on that option", r.photo_option_id === "optE" && notes.slice(nBefore).some(n => n.est === "hcp_made" && n.opt === "optE" && /Written up by Kyle Hunt/.test(n.content)));
 r = t.esCreate_({ req_id: "r12", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Later Option", labor: { mode: "hours", techs: 1, hours: 1 }, materials: [] })] } }, "Kyle Hunt");
 ok("an option that already has a line is left alone: the next write-up is added as a new option", r.ok && EST.hcp_made.options.length === 2 && EST.hcp_made.options[0].lines.length === 1 && EST.hcp_made.options[0].lines[0].name === "Laundry Tub Faucet Replacement (GR Supplied)" && /Added 1 option/.test(r.message), r.message || r.error);
@@ -274,6 +274,25 @@ EST.hcp_two = { id: "hcp_two", estimate_number: "2383", customer: { id: "c1", fi
 r = t.esCreate_({ req_id: "r13", customer_id: "c1", estimate_id: "hcp_two", estimate: { priced: false, options: [optIn({ title: "Good" }), optIn({ title: "Better" })] } }, "Kyle Hunt");
 ok("two options onto an estimate with one empty option: first fills it, second is added, both wait for pricing", r.ok && EST.hcp_two.options.length === 2 && EST.hcp_two.options[0].id === "optF" && EST.hcp_two.options[0].lines[0].name === "Good (GR Supplied)" && EST.hcp_two.options[1].name === "Better (GR Supplied)" && /written into Option #1, and 1 option\(s\) added/.test(r.message) && t.esPending_().filter(x => x.id === "hcp_two")[0].options.map(x => x.id).join() === "optF," + EST.hcp_two.options[1].id, r.message || r.error);
 t.esDismiss_("hcp_made", "test"); t.esDismiss_("hcp_two", "test");
+
+/* ---- the job price: a flat price, a price book item, or hours + materials rounded up to the next 25 / 75 ---- */
+ok("rounding: up to the next amount ending in 25 or 75, whichever comes first", [[76900, 77500], [69570, 72500], [50586, 52500], [77500, 77500], [77501, 82500], [72500, 72500], [15000, 17500], [1000, 2500], [2500, 2500], [2501, 7500], [0, 0]].every(x => t.esRoundUp_(x[0]) === x[1]), [76900, 69570, 77501, 15000, 1000].map(x => t.esRoundUp_(x)));
+{
+  const R = { labor_rate: 15000, labor_cost: 10000, floor: 0.3 };
+  const pin = o => Object.assign({ title: "T", supply: "GR", description: "", lines: [], condensed: "", conditions: "", addons: [] }, t.esPricingIn_(o));
+  const hrs = pin({ labor: { mode: "hours", techs: 1, hours: 3 }, materials: [{ name: "ball valve", qty: 1, uuid: "m1" }, { name: "stop", qty: 2, uuid: "m3" }] });
+  let g = t.esMargin_(hrs, R);
+  ok("recommended: hours x rate + marked up materials, then rounded up; cost and margin follow the rounded price", g.raw === 45000 + 3200 + 3700 && g.sell === 52500 && g.cost === 30000 + 1400 + 1520 && Math.abs(g.margin - (52500 - 32920) / 52500) < 1e-9, g);
+  const flat = pin({ labor: { mode: "flat", flat: 32500 }, materials: [{ name: "ball valve", qty: 1, uuid: "m1" }, { name: "mystery part", qty: 1, uuid: "none" }] });
+  g = t.esMargin_(flat, R);
+  ok("flat price typed: that IS the job price, materials are not added and it is not rounded", g.sell === 32500 && g.raw === 32500 && g.mat_sell === 3200 && g.margin === null, g);
+  ok("flat price: a part with no price does not hold the estimate up", t.esNeeds_(flat, true).length === 0 && t.esNeeds_(hrs, true).length === 0 && t.esNeeds_(pin({ labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ name: "mystery part", qty: 1, uuid: "none" }] }), true).join() === "1 material");
+  const book = pin({ labor: { mode: "flat", flat: 61000, cost: 30000, service: "Toilet Installation" }, materials: [{ name: "ball valve", qty: 1, uuid: "m1" }] });
+  g = t.esMargin_(book, R);
+  ok("price book item: its price as is ($610.00 stays $610.00), margin from its cost plus the materials' cost", g.sell === 61000 && g.cost === 31400 && Math.abs(g.margin - (61000 - 31400) / 61000) < 1e-9, g);
+  const note = t.esOptionNote_(book, "Kyle Hunt", R, true, "Written up");
+  ok("flat price note: says it is flat, from the price book, and that materials are not added", /FLAT PRICE: \$610\.00 \(price book: Toilet Installation\)\. Materials are not added to it\. \nMATERIALS \(cost only\): marked up \$32\.00 · our cost \$14\.00 \n/.test(note) && /PRICE \$610\.00 · COST \$314\.00/.test(note), note);
+}
 
 /* ---- one job is one option; notes are laid out in lines HCP keeps ---- */
 aiCalls = [];
