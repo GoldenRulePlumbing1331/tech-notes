@@ -849,23 +849,39 @@ function esTechHours_(labor) { return Math.round(labor.techs * labor.hours * 100
 function esNeeds_(opt, priced) {
   const needs = [];
   if (!priced || !opt.labor.mode) needs.push('labor');
-  const open = priced ? opt.materials.filter(m => !m.src) : opt.materials;
+  const open = priced ? (opt.labor.mode === 'flat' ? [] : opt.materials.filter(m => !m.src)) : opt.materials;   // a flat price doesn't wait on parts
   if (open.length) needs.push(open.length + (open.length === 1 ? ' material' : ' materials'));
   return needs;
 }
 
-/** Price, cost and margin for one option; margin is null when the cost isn't known (a flat price with no cost). */
+/**
+ * A worked out price goes up to the next amount ending in 25 or 75 dollars, whichever comes first
+ * ($769.00 → $775.00, $695.70 → $725.00, $775.00 stays, $775.01 → $825.00). Cents in, cents out.
+ */
+function esRoundUp_(cents) {
+  cents = Math.round(Number(cents) || 0);
+  return cents > 0 ? Math.ceil((cents - 2500) / 5000) * 5000 + 2500 : 0;
+}
+
+/**
+ * Price, cost and margin for one option. The job price is ONE of:
+ *   - a flat price: typed, or a flat rate price book item. That IS the price; materials are not added on top
+ *     (they still count toward cost and margin);
+ *   - recommended: hours x the labor rate + materials at their marked up price book price, rounded up by esRoundUp_.
+ * margin is null when the cost isn't known (a typed flat price, or a part priced by hand).
+ */
 function esMargin_(opt, rates) {
-  const lab = opt.labor, th = esTechHours_(lab);
-  const labSell = lab.mode === 'hours' ? Math.round(th * rates.labor_rate) : lab.mode === 'flat' ? lab.flat : 0;
-  const labCost = lab.mode === 'hours' ? Math.round(th * rates.labor_cost) : lab.mode === 'flat' ? lab.cost : 0;
+  const lab = opt.labor, th = esTechHours_(lab), flat = lab.mode === 'flat';
+  const labSell = lab.mode === 'hours' ? Math.round(th * rates.labor_rate) : flat ? lab.flat : 0;
+  const labCost = lab.mode === 'hours' ? Math.round(th * rates.labor_cost) : flat ? lab.cost : 0;
   const mats = opt.materials.filter(m => m.src);
   const matSell = Math.round(mats.reduce((s, m) => s + m.price * m.qty, 0)), matCost = Math.round(mats.reduce((s, m) => s + m.cost * m.qty, 0));
-  const sell = labSell + matSell, cost = labCost + matCost;
-  const known = lab.mode === 'hours' || (lab.mode === 'flat' && lab.cost > 0);
+  const raw = flat ? lab.flat : labSell + matSell;                  // before rounding
+  const sell = flat ? lab.flat : esRoundUp_(raw), cost = labCost + matCost;
   const typed = mats.some(m => m.src === 'typed');
-  return { labor_sell: labSell, labor_cost: labCost, mat_sell: matSell, mat_cost: matCost, sell: sell, cost: cost,
-           margin: known && sell > 0 && !typed ? (sell - cost) / sell : null, floor_price: known && !typed ? Math.ceil(cost / (1 - rates.floor) / 100) * 100 : null };
+  const known = (lab.mode === 'hours' || (flat && lab.cost > 0)) && !typed;
+  return { labor_sell: labSell, labor_cost: labCost, mat_sell: matSell, mat_cost: matCost, raw: raw, sell: sell, cost: cost, flat: flat,
+           margin: known && sell > 0 ? (sell - cost) / sell : null, floor_price: known ? esRoundUp_(Math.ceil(cost / (1 - rates.floor))) : null };
 }
 
 /** The one HCP line for a new option: the job and its price. No labor or material lines for the customer to see. */
@@ -914,12 +930,14 @@ function esOptionNote_(opt, who, rates, priced, verb) {
   }
   out.push('');
   const lab = opt.labor, crew = `${lab.techs} tech${lab.techs > 1 ? 's' : ''} ${x} ${esQty_(lab.hours)} hr`;
-  if (priced && lab.mode === 'hours') out.push(`LABOR: ${crew}${lab.techs > 1 ? ' = ' + esQty_(esTechHours_(lab)) + ' tech hours' : ''} at ${esMoney_(rates.labor_rate)} = ${esMoney_(g.labor_sell)}`);
-  else if (priced && lab.mode === 'flat') out.push(`LABOR: flat ${esMoney_(lab.flat)}${lab.service ? ' (price book: ' + lab.service + ')' : ' (typed)'}`);
+  if (priced && lab.mode === 'hours') {
+    out.push(`RECOMMENDED: labor ${esMoney_(g.labor_sell)} + materials ${esMoney_(g.mat_sell)} = ${esMoney_(g.raw)}` + (g.sell !== g.raw ? `, rounded up to ${esMoney_(g.sell)}` : ''));
+    out.push(`LABOR: ${crew}${lab.techs > 1 ? ' = ' + esQty_(esTechHours_(lab)) + ' tech hours' : ''} at ${esMoney_(rates.labor_rate)} = ${esMoney_(g.labor_sell)}`);
+  } else if (priced && lab.mode === 'flat') out.push(`FLAT PRICE: ${esMoney_(lab.flat)}${lab.service ? ' (price book: ' + lab.service + ')' : ' (typed)'}. Materials are not added to it.`);
   else if (lab.mode === 'hours') out.push(`LABOR: said on site, not priced yet: ${crew}`);
   else out.push('LABOR: not priced');
   if (opt.materials.length) {
-    out.push(priced && g.mat_sell > 0 ? `MATERIALS: marked up ${esMoney_(g.mat_sell)} · our cost ${esMoney_(g.mat_cost)}` : 'MATERIALS:');
+    out.push(priced && g.mat_sell > 0 ? `MATERIALS${g.flat ? ' (cost only)' : ''}: marked up ${esMoney_(g.mat_sell)} · our cost ${esMoney_(g.mat_cost)}` : 'MATERIALS:');
     opt.materials.forEach(m => {
       const what = m.src === 'book' ? `${m.book}${m.part ? ' [' + m.part + ']' : ''} · marked up ${esMoney_(m.price)} ea · our cost ${esMoney_(m.cost)} ea`
                  : m.src === 'typed' ? `${m.name} · ${esMoney_(m.price)} ea · PRICE TYPED BY TECH (not in the price book, no cost)`
@@ -1028,7 +1046,7 @@ function esSavedLines_(built, after) {
   const lines = [];
   built.opts.forEach(o => {
     const g = esMargin_(o, built.rates), needs = o.needs || [];
-    lines.push(esFullTitle_(o.title, o.supply) + ': ' + (!built.priced ? 'write-up saved, no prices' : esMoney_(g.sell) + (needs.length ? ' so far (still needs ' + needs.join(', ') + ')' : '')));
+    lines.push(esFullTitle_(o.title, o.supply) + ': ' + (!built.priced ? 'write-up saved, no prices' : esMoney_(g.sell) + (!g.flat && g.sell !== g.raw ? ` (${esMoney_(g.raw)} rounded up)` : '') + (needs.length ? ' so far (still needs ' + needs.join(', ') + ')' : '')));
   });
   if (after.waiting.length) {
     lines.push(after.listed === false ? '⚠️ Couldn’t add it to the needs pricing list. Tell the office it needs a price.' : 'It’s on the needs pricing list.');
@@ -1397,7 +1415,7 @@ function esPriceIt_(p, who) {
     opt.needs = needs;
     try { hcp_('post', `/estimates/${encodeURIComponent(id)}/options/${encodeURIComponent(eo.id)}/notes`, { content: esOptionNote_(opt, who, rates, true, 'Priced') }); }
     catch (e) { console.warn('pricing note failed: ' + e.message); }
-    msgs.push(name + ': ' + esMoney_(g.sell) + (g.margin != null ? `, margin ${(g.margin * 100).toFixed(1)}%` : '') + (needs.length ? ' so far (still needs ' + needs.join(', ') + ')' : ''));
+    msgs.push(name + ': ' + esMoney_(g.sell) + (!g.flat && g.sell !== g.raw ? ` (${esMoney_(g.raw)} rounded up)` : '') + (g.margin != null ? `, margin ${(g.margin * 100).toFixed(1)}%` : '') + (needs.length ? ' so far (still needs ' + needs.join(', ') + ')' : ''));
     if (needs.length) left.push(Object.assign({}, eo, { labor: opt.labor, lp: !!opt.labor.mode, materials: opt.materials, needs: needs }));
   });
   const note = String(p.private_notes || '').trim().slice(0, 1000);

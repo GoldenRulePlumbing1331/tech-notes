@@ -151,13 +151,13 @@ const handlers = {
       case "material": return { ok: true, candidates: /stop/.test(p.q) ? [STOP] : [] };
       case "rewrite": return { ok: true, option: Object.assign({}, p.option, { description: "Polished. " + p.option.description }) };
       case "photo": return p.estimate_id === "est_9" && p.option_id === "o9" && p.data ? { ok: true, name: "est2302_" + p.n + ".jpg" } : { ok: false, error: "bad photo" };
-      case "create": return { ok: true, estimate_id: "est_9", photo_option_id: "o9", estimate_number: "2302", message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $327.50 so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: [PEND] };
+      case "create": return { ok: true, estimate_id: "est_9", photo_option_id: "o9", estimate_number: "2302", message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $375.00 ($327.50 rounded up) so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: [PEND] };
       case "pending": return { ok: true, pending: [PEND] };
       case "draft": return { ok: true, id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", when: "Mon Dec 7, 9:10 AM", note: "Check the shutoff inside.", url: "https://pro.housecallpro.com/app/estimates/est_7",
         options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", supply: "GR", total: 0, needs: ["labor", "1 material"], labor: { mode: "hours", techs: 1, hours: 1.5 },
           lines: [{ id: "l1", name: "Hose Bib Replacement (GR Supplied)", description: "Replace the frost free hose bib on the back wall.\n\nRemove existing hose bib\nInstall new hose bib\nTest and cleanup", quantity: 1, unit_price: 0, unit_cost: 0 }],
           materials: [{ said: "a stop", name: "1/2 angle stop", qty: 1, uuid: "", candidates: [STOP], book_ok: true }] }] };
-      case "priceit": estimateState.priced = true; return { ok: true, done: true, message: "✅ Prices saved on Estimate #2301.\nHose Bib Replacement (GR Supplied): $243.50, margin 35.2%\nIt’s off the needs pricing list.", pending: [] };
+      case "priceit": estimateState.priced = true; return { ok: true, done: true, message: "✅ Prices saved on Estimate #2301.\nHose Bib Replacement (GR Supplied): $275.00 ($243.50 rounded up), margin 42.6%\nIt’s off the needs pricing list.", pending: [] };
       case "dismiss": estimateState.priced = true; return { ok: true, pending: [] };
     }
     return { ok: false, error: "Unknown action." };

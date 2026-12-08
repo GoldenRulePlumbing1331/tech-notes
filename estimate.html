@@ -41,6 +41,7 @@
   .mat .choice small.costs { color: var(--ink); font-weight: 600; }
   .mat .mtot { font-size: 14px; font-weight: 600; margin-top: 6px; }
   .pr .costkey { margin: 0 0 2px; }
+  .pr .flatkey { margin-top: 8px; }
   .mat .state { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; margin-top: 8px; }
   .mat .state.todo { color: var(--warn-ink); background: var(--warn-bg); }
   .mat .state.ok { color: var(--ok-ink); background: var(--ok-bg); }
@@ -451,9 +452,11 @@
     function touched() { refresh(); if (onTouch) onTouch(); }
 
     // labor
-    root.appendChild(el("label", null, "Labor"));
+    // The job price is ONE of: hours + materials (worked out, then rounded up to the next 25 / 75), a flat price typed in,
+    // or a flat rate price book item. A flat price is the whole price: materials are not added to it.
+    root.appendChild(el("label", null, "Job price"));
     var lab = data.labor || {};
-    var mode = segOf([["hours", "Hours"], ["flat", "Flat price"], ["", "Not yet"]], lab.mode === "hours" || lab.mode === "flat" ? lab.mode : "", function () { showMode(); touched(); });
+    var mode = segOf([["hours", "Hours + materials"], ["flat", "Flat price"], ["", "Not yet"]], lab.mode === "hours" || lab.mode === "flat" ? lab.mode : "", function () { showMode(); touched(); });
     root.appendChild(mode);
     var hrs = el("div", "nums");
     function num(label, cls, value) { var b = el("div"); b.appendChild(el("label", null, label)); var i = el("input"); i.className = cls; i.inputMode = "decimal"; i.autocomplete = "off"; i.value = value == null ? "" : value; b.appendChild(i); i.addEventListener("input", touched); return b; }
@@ -477,6 +480,7 @@
       api("price", { q: q }).then(function (r) { find.disabled = false; if (r.ok) fillSvc(r.candidates || []); else alert(r.error); });
     };
     flat.appendChild(svc); flat.appendChild(flatBox); if (S.pb) flat.appendChild(find);
+    flat.appendChild(el("div", "hint flatkey", "A flat price is the whole job price. Materials below are not added to it; they only count toward our cost and margin."));
     root.appendChild(flat);
     var calc = el("div", "calc"); root.appendChild(calc);
     function showMode() { show(hrs, mode.value() === "hours"); show(flat, mode.value() === "flat"); }
@@ -561,6 +565,8 @@
       else if (m === "flat" && cents(flatIn.value) > 0) labor = { mode: "flat", flat: cents(flatIn.value), cost: flatCost, service: flatName };
       return { labor: labor, materials: [].map.call(mats.children, function (r) { return r._read(); }).filter(function (x) { return x.name; }) };
     }
+    // A worked out price goes up to the next amount ending in 25 or 75 dollars ($769.00 → $775.00; $775.00 stays). Cents.
+    function roundUp(c) { c = Math.round(c || 0); return c > 0 ? Math.ceil((c - 2500) / 5000) * 5000 + 2500 : 0; }
     // The same sums the server does (and writes to the private note): price, cost, margin against the floor.
     function sums() {
       var p = read(), th = p.labor.mode === "hours" ? p.labor.techs * p.labor.hours : 0;
@@ -570,9 +576,11 @@
       var matSell = Math.round(priced.reduce(function (s, x) { return s + x.price * x.qty; }, 0)), matCost = Math.round(priced.reduce(function (s, x) { return s + x.cost * x.qty; }, 0));
       var typed = priced.some(function (x) { return x.uuid === "none"; });
       var known = (p.labor.mode === "hours" || (p.labor.mode === "flat" && p.labor.cost > 0)) && !typed;
-      var sell = labSell + matSell, cost = labCost + matCost;
-      return { p: p, th: th, labSell: labSell, matSell: matSell, matCost: matCost, typed: typed, sell: sell, cost: cost, open: open, unpicked: p.materials.filter(function (x) { return !x.uuid; }).length,
-               margin: known && sell > 0 ? (sell - cost) / sell : null, floorPrice: known ? Math.ceil(cost / (1 - rates.floor) / 100) * 100 : null };
+      var isFlat = p.labor.mode === "flat", raw = isFlat ? labSell : labSell + matSell;
+      var sell = isFlat ? labSell : roundUp(raw), cost = labCost + matCost;
+      if (isFlat) open = [];                                        // a flat price doesn't wait on parts
+      return { p: p, th: th, labSell: labSell, matSell: matSell, matCost: matCost, typed: typed, raw: raw, flat: isFlat, sell: sell, cost: cost, open: open, unpicked: p.materials.filter(function (x) { return !x.uuid; }).length,
+               margin: known && sell > 0 ? (sell - cost) / sell : null, floorPrice: known ? roundUp(Math.ceil(cost / (1 - rates.floor))) : null };
     }
     function refresh() {
       show(none, !mats.children.length);
@@ -582,9 +590,12 @@
       var lines = [], cls = "margin";
       if (!s.p.labor.mode && !s.p.materials.length) lines.push("No prices yet.");
       else {
-        lines.push("Labor " + (s.p.labor.mode ? money(s.labSell) : "not priced") + (s.p.materials.length ? " · Materials " + money(s.matSell) + (s.open.length ? " (" + s.open.length + " with no price)" : "") : ""));
-        if (s.matSell > 0) lines.push("Materials: our cost " + money(s.matCost) + " · marked up " + money(s.matSell) + (s.typed ? " (typed prices have no cost)" : ""));
-        lines.push("Total so far " + money(s.sell));
+        if (s.flat) lines.push("Flat price " + money(s.labSell) + (s.p.labor.service ? " (price book: " + s.p.labor.service + ")" : ""));
+        else lines.push("Labor " + (s.p.labor.mode ? money(s.labSell) : "not priced") + (s.p.materials.length ? " · Materials " + money(s.matSell) + (s.open.length ? " (" + s.open.length + " with no price)" : "") : ""));
+        if (s.matSell > 0) lines.push("Materials" + (s.flat ? " (not added to the flat price)" : "") + ": our cost " + money(s.matCost) + " · marked up " + money(s.matSell) + (s.typed ? " (typed prices have no cost)" : ""));
+        if (s.flat) lines.push("JOB PRICE " + money(s.sell));
+        else if (s.p.labor.mode) lines.push("Worked out " + money(s.raw) + (s.sell !== s.raw ? " → JOB PRICE " + money(s.sell) + " (rounded up to the next 25 or 75)" : " = JOB PRICE " + money(s.sell)) + (s.open.length ? ", so far" : ""));
+        else lines.push("Materials so far " + money(s.matSell) + ". Pick hours or a flat price for the job price.");
         if (s.unpicked) lines.push("⚠️ " + s.unpicked + " material" + (s.unpicked > 1 ? "s" : "") + " still to confirm.");
         if (s.margin != null) {
           var pct = (s.margin * 100).toFixed(1) + "%", floor = Math.round(rates.floor * 100) + "%";

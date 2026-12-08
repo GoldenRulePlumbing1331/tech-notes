@@ -99,9 +99,13 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   await page.check('#options .mat >> nth=2 >> input[value="none"]');
   ok("estimate: a part that isn't in the book is flagged, with an optional typed price", /Not in the price book: the office prices it/.test(await txt("#options .mat >> nth=2 >> .state")) && await page.locator("#options .mat >> nth=2 >> .mtyped").isVisible());
   ok("estimate: materials show our cost against the marked up price, per line and in total", /Qty 1: our cost \$[\d.]+ · marked up \$[\d.]+/.test(await txt("#options .mats")) && /Materials: our cost \$[\d.]+ · marked up \$27\.50/.test(await txt("#options .margin")), [await txt("#options .mats .mtot >> nth=0"), await txt("#options .margin")]);
-  ok("estimate: margin check from the book costs and the labor cost", /Labor \$300\.00 · Materials \$27\.50 \(1 with no price\)/.test(await txt("#options .margin")) && /Margin 35\.7% ✓ \(floor 30%\)/.test(await txt("#options .margin")), await txt("#options .margin"));
+  ok("estimate: margin check from the book costs and the labor cost", /Labor \$300\.00 · Materials \$27\.50 \(1 with no price\)/.test(await txt("#options .margin")) && /Worked out \$327\.50 → JOB PRICE \$375\.00 \(rounded up to the next 25 or 75\), so far/.test(await txt("#options .margin")) && /Margin 43\.8% ✓ \(floor 30%\)/.test(await txt("#options .margin")), await txt("#options .margin"));
   await page.check('#options .mat >> nth=1 >> input[value="m4"]'); await page.fill('#options .mat >> nth=1 >> .mqty', "40");
-  ok("estimate: under the floor shows the price that clears it", /Margin 13\.\d% is under the 30% floor\. \$1,319\.00 clears it/.test(await txt("#options .margin")), await txt("#options .margin"));
+  ok("estimate: under the floor shows the price that clears it", /JOB PRICE \$1,075\.00/.test(await txt("#options .margin")) && /Margin 14\.1% is under the 30% floor\. \$1,325\.00 clears it/.test(await txt("#options .margin")), await txt("#options .margin"));
+  // a flat price is the whole job price: materials are shown for cost but not added, and nothing is rounded
+  await page.click('#options .pr .seg button:has-text("Flat price")'); await page.fill("#options .lflat", "610");
+  ok("estimate: a flat price is the job price as typed; materials are not added to it", /Flat price \$610\.00/.test(await txt("#options .margin")) && /Materials \(not added to the flat price\)/.test(await txt("#options .margin")) && /JOB PRICE \$610\.00/.test(await txt("#options .margin")) && !/rounded up/.test(await txt("#options .margin")) && /whole job price/.test(await txt("#options .flatkey")), await txt("#options .margin"));
+  await page.click('#options .pr .seg button:has-text("Hours + materials")');
   await page.check('#options .mat >> nth=1 >> input[value="m3"]'); await page.fill('#options .mat >> nth=1 >> .mqty', "1");
   await page.fill("#naZip", "19380");
   await page.click("#submit"); await page.waitForTimeout(500);
