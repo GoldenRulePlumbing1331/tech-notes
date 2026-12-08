@@ -317,11 +317,14 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   mk("np_old", 2400, 8, [{ id: "npo3", name: "Option #1", lines: [] }]);                                                     // older than 7 days
   mk("np_priced", 2404, 1, [{ id: "npo4", name: "Option #1", lines: [] }, { id: "npo5", name: "Water Heater", lines: [{ id: "x2", name: "WH", description: "", quantity: 1, unit_price: 185000 }] }]);
   mk("np_cancel", 2405, 1, [{ id: "npo6", name: "Option #1", lines: [] }], { work_status: "canceled" });
+  mk("np_done", 2407, 0.5, [{ id: "npo7", name: "Option #1", status: "complete unrated", lines: [] }], { work_status: "completed" });   // the tech finished the visit, nobody priced it
+  mk("np_tojob", 2408, 0.4, [{ id: "npo8", name: "Option #1", status: "created job from estimate", lines: [] }]);
   mk("np_none", 2406, 3, []);                                                                                                // no options at all
   delete cacheStore.es_np_scan;
   let pl = t.esPending_().filter(x => before.indexOf(x.id) === -1);
-  ok("needs pricing: estimates made in HCP in the last 7 days with no price are listed, newest first", pl.map(x => x.id).join() === "np_blank,np_typed,np_none" && pl.every(x => x.src === "hcp") && pl[0].customer === "Roberta Reilly" && pl[0].number === "2401" && pl[0].options[0].name === "Option #1" && pl[0].options[0].needs.join() === "no price" && pl[2].options[0].name === "No options yet", pl.map(x => x.id + ":" + x.src));
-  ok("needs pricing: older than 7 days, canceled, or with a price on any option is left off", ["np_old", "np_priced", "np_cancel"].every(id => !pl.some(x => x.id === id)));
+  ok("needs pricing: estimates made in HCP in the last 7 days with no price are listed, newest first", pl.map(x => x.id).join() === "np_done,np_blank,np_typed,np_none" && pl.every(x => x.src === "hcp") && pl[1].customer === "Roberta Reilly" && pl[1].number === "2401" && pl[1].options[0].name === "Option #1" && pl[1].options[0].needs.join() === "no price" && pl[3].options[0].name === "No options yet", pl.map(x => x.id + ":" + x.src));
+  ok("needs pricing: a finished visit with no price IS listed", pl[0].id === "np_done" && pl[0].number === "2407");
+  ok("needs pricing: older than 7 days, canceled, copied to a job, or with a price on any option is left off", ["np_old", "np_priced", "np_cancel", "np_tojob"].every(id => !pl.some(x => x.id === id)));
   const reads = listReads; t.esPending_(); t.esPending_();
   ok("needs pricing: HCP is read once, then the list is served from the 3 minute copy", listReads === reads);
   r = t.esDismiss_("np_typed", "Kyle Hunt");

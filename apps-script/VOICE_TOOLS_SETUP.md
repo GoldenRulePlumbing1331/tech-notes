@@ -628,7 +628,8 @@ The one price on the customer's line is always ONE of these, picked under **Job 
 
 - The list at the top of the Estimate page is now read from HCP: **every estimate created in the last 7 days with no
   price on it**, whoever made it and wherever (an estimate started in HCP whose "Option #1" is still empty counts). An
-  estimate is left off once any option on it has an amount, or when it is canceled / finished / approved / declined.
+  estimate is left off once any option on it has an amount, or when it is canceled, approved, declined or already
+  copied to a job. One whose visit is finished but was never priced stays on the list.
 - Write-ups saved from the page that still miss part of their price (a part with no price, labor not set) stay on the
   list as before, for 7 days, and are the ones that can be priced right on the page. What the tech said for them is
   kept 60 days (`PENDING_KEEP_DAYS`) in case the window (`PENDING_DAYS`, 7) is widened.
