@@ -285,8 +285,13 @@ function esFullTitle_(title, supply) { return (esBareTitle_(title) || 'Proposed 
  */
 function esConditions_(text) {
   const drop = ES_MULTI_JOB_.slice(0, 60).toLowerCase();
-  return esNoDash_(String(text || '')).split(/\n+/).map(par => par.replace(/^\s*(?:homeowner supplied|ho supplied|access opened|maximum price|note to (?:the )?customer|customer note|faucet or sink install|angle stops|aged plumbing|multiple jobs?)\s*:\s*/i, '').trim())
+  return esNoDash_(String(text || '')).split(/\n+/).map(par => par.replace(/(^|[.!?]\s+)(?:homeowner supplied|ho supplied|access opened|maximum price|note to (?:the )?customer|customer note|faucet or sink install|angle stops|aged plumbing|multiple jobs?)\s*:\s*/gi, '$1').trim())
     .filter(par => par && par.toLowerCase().indexOf(drop) !== 0).join('\n\n');
+}
+
+/** The customer never hears about the photos: "the trap shown in the photo" → "the trap". */
+function esNoPhotoTalk_(text) {
+  return String(text || '').replace(/,?\s*(?:as\s+)?(?:shown|seen|pictured|visible|noted)\s+(?:in|on|from)\s+the\s+(?:attached\s+)?(?:photos?|pictures?|images?)/gi, '').replace(/\s+([.,;])/g, '$1');
 }
 
 function esWriteup_(o, i) {
@@ -294,8 +299,8 @@ function esWriteup_(o, i) {
   const sup = String(o.supply || '').toUpperCase().replace(/[^A-Z]/g, '');
   const supply = ES_SUPPLY_[sup] ? sup : (/^HOME|^CUST/.test(sup) ? 'HO' : 'GR');
   const rawLines = Array.isArray(o.lines) ? o.lines : String(o.lines || '').split(/\n|\s\|\s/);
-  const lines = rawLines.map(x => esNoDash_(String(x || '').replace(/^\s*(?:[-•*]|\d+[.)])\s*/, ''))).filter(Boolean).slice(0, 14).map(x => x.slice(0, 220));
-  const description = esNoDash_(String(o.description || '').replace(/\s*\n+\s*/g, ' ')).slice(0, 900);
+  const lines = rawLines.map(x => esNoPhotoTalk_(esNoDash_(String(x || '').replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '')))).filter(Boolean).slice(0, 14).map(x => x.slice(0, 220));
+  const description = esNoPhotoTalk_(esNoDash_(String(o.description || '').replace(/\s*\n+\s*/g, ' '))).slice(0, 900);
   let conditions = esConditions_(o.conditions).slice(0, 1200);
   if (supply === 'HO' && !/not responsible for equipment defects/i.test(conditions + ' ' + description)) conditions = (conditions ? conditions + '\n\n' : '') + ES_HO_CLAUSE_;
   return {
@@ -330,7 +335,7 @@ function esPrompt_(jf) {
     '  photo_details   (ONLY when photos are attached: what is clearly readable in them that matters for the job: brand, model number, serial number, size or capacity, fuel, manufacture date, pipe material. One short line per photo that shows something. "" when there are no photos or nothing is readable.)',
     '  options: [ { "title": "", "supply": "GR"|"HO"|"LABOR", "description": "", "lines": [""], "condensed": "", "conditions": "",',
     '               "materials": [ { "said": "", "name": "", "qty": 1 } ], "hours": null, "techs": null, "service": "", "addons": [""] } ]',
-    'materials: every part or material the technician NAMED that Golden Rule would supply for that option, one entry each. "said" = their words.',
+    'materials: every part or material the technician NAMED that Golden Rule would supply for that option, one entry each. "said" = their words. On an HO supplied option the fixture the homeowner supplies is never a material.',
     '  "name" = how a supply house lists it, size first as a fraction, e.g. "3/4 full port ball valve", "1/2 PEX pipe", "wax ring", "50 gallon electric water heater Bradford White".',
     '  "qty" = the count or feet they said, otherwise 1. Do not add materials they did not name. [] when none were named.',
     'hours / techs: only when the technician said how long the job takes or how many techs ("two guys, six hours" = techs 2, hours 6). hours is hours on site per tech. "3 man hours" with no tech count = techs 1, hours 3. Otherwise null.',
@@ -381,7 +386,8 @@ function esParse_(text, mode, estimateNumber, photos) {
   const raw = (Array.isArray(f.options) ? f.options : []).filter(o => o && (o.title || o.name || o.description));
   const options = (raw.length ? raw : [{ title: 'Proposed work' }]).map((o, i) => {
     const w = esWriteup_(o, i);
-    w.materials = esSaidMaterials_(o.materials).filter(mt => !/allowance/i.test(mt.name + ' ' + mt.said));   // "$75 in material" is a note for the office, not a part
+    // "$75 in material" is a note for the office, not a part; and on a homeowner supplied job the fixture they supply isn't ours to price
+    w.materials = esSaidMaterials_(o.materials).filter(mt => !/allowance/i.test(mt.name + ' ' + mt.said) && !(w.supply === 'HO' && mt.name.length > 5 && w.title.toLowerCase().indexOf(mt.name.toLowerCase()) !== -1));
     const hours = Number(o.hours), techs = Math.round(Number(o.techs));
     w.hours = hours > 0 && hours <= 200 ? Math.round(hours * 100) / 100 : null;
     w.techs = techs >= 1 && techs <= 8 ? techs : null;
