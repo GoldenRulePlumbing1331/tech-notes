@@ -998,7 +998,8 @@ function esNpFresh_() { try { CacheService.getScriptCache().remove('es_np_scan')
 
 /**
  * Every estimate HCP has from the last ES.PENDING_DAYS days with no price on it: not one option has an amount (that
- * includes an estimate started in HCP whose "Option #1" is still empty). Canceled and finished ones are left out.
+ * includes an estimate started in HCP whose "Option #1" is still empty, and one whose visit is finished but was never
+ * priced). Canceled ones, and ones already approved, declined or copied to a job, are left out.
  * Read from HCP at most every 3 minutes; a save or a Disregard from this page refreshes it straight away.
  */
 function esUnpricedScan_() {
@@ -1013,8 +1014,8 @@ function esUnpricedScan_() {
     for (const e of list) {
       const at = e.created_at ? new Date(e.created_at).getTime() : 0;
       if (!(at > cutoff)) { more = false; break; }                     // newest first: everything after this is older
-      if (/cancel|complete/i.test(String(e.work_status || ''))) continue;
-      const opts = (e.options || []).filter(o => !/cancel|delete|complete|created job/i.test(String(o.status || '')));
+      if (/cancel/i.test(String(e.work_status || ''))) continue;     // a finished estimate VISIT with no price is exactly what belongs here
+      const opts = (e.options || []).filter(o => !/cancel|delete|created job/i.test(String(o.status || '')));
       if ((e.options || []).length && !opts.length) continue;
       if (opts.some(o => Number(o.total_amount) > 0)) continue;       // something on it has a price
       if (opts.some(o => /approved|declined/i.test(String(o.approval_status || '')))) continue;
