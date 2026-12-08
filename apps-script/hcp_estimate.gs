@@ -80,7 +80,7 @@ const ES = {
   LABOR_RATE: 150,      // dollars billed per tech-hour
   LABOR_COST: 100,      // dollars it costs per tech-hour, fully loaded
   MARGIN_FLOOR: 30,     // percent; the page shows the price that clears it
-  WRITEUP_TOKENS: 8000, // room for the model's answer: four options with every field ran past the old 3,500 and came back cut off
+  WRITEUP_TOKENS: 6000, // room for the write-up itself (thinking is off): four full options are about 1,800 tokens
   PENDING_DAYS: 7,      // the needs pricing list covers estimates from this many days back
   PENDING_KEEP_DAYS: 60, // what a tech said for a write-up (hours, parts) is kept this long, so an older one can still be priced if the window is widened
   ALERT_TO: 'Info@GoldenRulePH.com',   // who is emailed when a write-up needs a price (reaches all office staff). Script property PRICING_ALERT_TO overrides it; "none" turns the email off.
@@ -201,6 +201,7 @@ function esPick_(name, list) {
  * one scope of work entry: title + supply source, description, action lines, a condensed sentence, and conditions
  * only when they apply. ESTIMATE_STYLE (script property) adds house rules, one per line, without a code change.
  */
+const ES_MULTI_JOB_ = 'Each option on this estimate is priced individually as a standalone job. If you choose to move forward with more than one of the jobs listed, the combined total will be less than the sum of the individual prices, since the work can be completed in a single visit. Let us know which jobs you would like to have done and we will provide a revised total.';
 const ES_RULES_ = [
   'You write scope of work entries for Golden Rule Plumbing & Contracting estimates. The input is short trade shorthand spoken by a technician on site. Expand it into finished, copy ready text.',
   'Each option has these parts:',
@@ -226,7 +227,10 @@ const ES_RULES_ = [
   '- Water heater repairs: a unit 6 years or older carries a resealing disclaimer; 8 years or older carries a strong recommendation against direct repair.',
   '- Water softener and filtration: salt is homeowner supplied unless the technician says Golden Rule provides it; manufacturer specific parts are the homeowner\'s responsibility; carbon filter installs note a 24 hour settling period with limited water use.',
   '- Excavation entries exclude landscaping restoration unless it is priced separately.',
-  '- Never invent brands, model numbers, warranty terms or code requirements the technician did not say. Never mention a price or an hourly rate anywhere.',
+  '- Never invent brands, model numbers, warranty terms or code requirements the technician did not say. Never mention a price or an hourly rate anywhere. The one exception: a dollar amount the technician tells you to put in a note to the customer (a discount, a credit) is written as they said it.',
+  '- A note the technician asks you to give the customer goes in "conditions", in clean customer wording, on every option it applies to ("a note on each" means every option).',
+  '- Several separately priced jobs on one estimate: end the conditions of EVERY option with a multiple job note. If the technician gave their own terms for doing more than one (for example a set amount off each additional job), write those terms. Otherwise use exactly: ' + JSON.stringify(ES_MULTI_JOB_),
+  '- What the technician says about pricing, how sure they are, or what they assume from a photo ("should be a normal clog", "this one is from the price book", "allow 3 man hours") is for the office: use it for hours, service and private_notes, never in the customer wording.',
   'Standard wording for "conditions" (copy exactly when it applies; adapt only where noted):',
   '- Homeowner supplied: Golden Rule is not responsible for equipment defects, missing components, or manufacturer warranty on customer provided fixtures.',
   '- Faucet or sink install: Installation assumes the existing openings in the sink or countertop match the hole layout required by the new faucet. Golden Rule does not cut or drill countertops or sinks.',
@@ -239,7 +243,6 @@ const ES_RULES_ = [
 ].join('\n');
 
 const ES_HO_CLAUSE_ = 'Golden Rule is not responsible for equipment defects, missing components, or manufacturer warranty on customer provided fixtures.';
-const ES_MULTI_JOB_ = 'Each option on this estimate is priced individually as a standalone job. If you choose to move forward with more than one of the jobs listed, the combined total will be less than the sum of the individual prices, since the work can be completed in a single visit. Let us know which jobs you would like to have done and we will provide a revised total.';
 const ES_SUPPLY_ = { GR: 'GR Supplied', HO: 'HO Supplied', LABOR: 'Labor Only' };
 const ES_WRITEUP_SHAPE_ = '{ "title": "", "supply": "GR"|"HO"|"LABOR", "description": "", "lines": [""], "condensed": "", "conditions": "" }';
 
@@ -309,7 +312,7 @@ function esPrompt_(jf) {
     '  job_type, business_unit   (best fit from the lists below, exact spelling, or "")',
     '  estimate_number (digits, ONLY if the technician said this goes on an existing estimate by its number, e.g. "add this to estimate 2224"; otherwise "")',
     '  visit_date, visit_time    (only if an estimate VISIT is scheduled: YYYY-MM-DD and HH:MM 24-hour)',
-    '  message         (customer facing; "" unless the technician asked for several separately priced jobs on one estimate, then exactly: ' + JSON.stringify(ES_MULTI_JOB_) + ')',
+    '  message         (always "")',
     '  private_notes   (for the office only: things to verify, pricing doubts, access notes. Short points, ONE PER LINE, at most 4 lines, each under 15 words, no lead in and no restating the job. Example: "Confirm who supplies the hoses\nDryer: replacing the unit or only its hose?". Never customer wording. "" if none.)',
     '  photo_details   (ONLY when photos are attached: what is clearly readable in them that matters for the job: brand, model number, serial number, size or capacity, fuel, manufacture date, pipe material. One short line per photo that shows something. "" when there are no photos or nothing is readable.)',
     '  options: [ { "title": "", "supply": "GR"|"HO"|"LABOR", "description": "", "lines": [""], "condensed": "", "conditions": "",',
@@ -317,7 +320,8 @@ function esPrompt_(jf) {
     'materials: every part or material the technician NAMED that Golden Rule would supply for that option, one entry each. "said" = their words.',
     '  "name" = how a supply house lists it, size first as a fraction, e.g. "3/4 full port ball valve", "1/2 PEX pipe", "wax ring", "50 gallon electric water heater Bradford White".',
     '  "qty" = the count or feet they said, otherwise 1. Do not add materials they did not name. [] when none were named.',
-    'hours / techs: only when the technician said how long the job takes or how many techs ("two guys, six hours" = techs 2, hours 6). hours is hours on site per tech. Otherwise null.',
+    'hours / techs: only when the technician said how long the job takes or how many techs ("two guys, six hours" = techs 2, hours 6). hours is hours on site per tech. "3 man hours" with no tech count = techs 1, hours 3. Otherwise null.',
+    'A dollar allowance for materials with no parts named ("about $75 in material, our cost") is NOT a material: add no materials entry for it, and write it in private_notes as its own line, for example "Material allowance: up to $75 our cost, needs a marked up price".',
     'service: 2 to 5 words to find the job in the flat rate price book (e.g. "water heater 50 gallon electric", "toilet installation").',
     'addons: two to four likely add ons or field conditions for this job, a few words each. They are suggestions for the technician and are not part of the estimate.',
     'Phone: digits only. Email: lowercase, spoken "at"/"dot" → @ and . . State: 2-letter code. Zip: 5 digits.',
@@ -345,9 +349,9 @@ function esParse_(text, mode, estimateNumber, photos) {
   const jf = esJobFields_();
   let f = null;
   const pics = esPhotoBlocks_(photos), said = '<dictation>\n' + text + '\n</dictation>';
-  let out = pics.length ? esClaude_(esPrompt_(jf), pics.concat([{ type: 'text', text: said + '\n' + pics.length + ' photo(s) from the site are attached above.' }]), 3500) : null;
+  let out = pics.length ? esClaude_(esPrompt_(jf), pics.concat([{ type: 'text', text: said + '\n' + pics.length + ' photo(s) from the site are attached above.' }]), ES.WRITEUP_TOKENS) : null;
   let photosRead = pics.length > 0 && !!out;
-  if (!out) out = esClaude_(esPrompt_(jf), said, 3500);          // no photos, or the photos couldn't be read: write it from what was said
+  if (!out) out = esClaude_(esPrompt_(jf), said, ES.WRITEUP_TOKENS);          // no photos, or the photos couldn't be read: write it from what was said
   const m = out && out.match(/\{[\s\S]*\}/);
   if (m) { try { f = JSON.parse(m[0]); } catch (_) { f = null; } }
   const ai = !!f;
@@ -1529,18 +1533,33 @@ function esEmployees_() {
 function esTz_() { return Session.getScriptTimeZone() || 'America/New_York'; }
 function esToday_() { return Utilities.formatDate(new Date(), esTz_(), 'yyyy-MM-dd'); }
 
+/**
+ * One call to the model. Claude Haiku 5.5 thinks before it answers unless told not to, and that thinking is paid for
+ * out of max_tokens: a four option write-up spent ~3,900 tokens thinking and was cut off at the old 3,500 limit, so the
+ * answer never parsed (Dec 8). These are write-to-a-format jobs, so thinking is turned off (three times faster too),
+ * and an answer that still gets cut off is asked for once more with double the room. Returns the text, or null.
+ */
 function esClaude_(system, user, maxTokens) {
   const key = props_().getProperty('ANTHROPIC_API_KEY');
   if (!key) return null;
+  const ask = (max, noThinking) => {
+    const body = { model: ES.CLAUDE_MODEL, max_tokens: max, system: system, messages: [{ role: 'user', content: user }] };   // user: text, or text + photo blocks
+    if (noThinking) body.thinking = { type: 'disabled' };
+    const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json',
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(body), muteHttpExceptions: true });
+    const code = res.getResponseCode(), raw = res.getContentText();
+    if (code !== 200) return { code: code, err: raw.slice(0, 300) };
+    const j = JSON.parse(raw);
+    return { code: 200, stop: j.stop_reason, text: (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('') };
+  };
   try {
-    const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
-      method: 'post', contentType: 'application/json',
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      payload: JSON.stringify({ model: ES.CLAUDE_MODEL, max_tokens: maxTokens || 1500, system: system, messages: [{ role: 'user', content: user }] }),   // user: text, or text + photo blocks
-      muteHttpExceptions: true,
-    });
-    if (res.getResponseCode() !== 200) { console.warn('Haiku skipped: ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 200)); return null; }
-    return (JSON.parse(res.getContentText()).content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    const max = maxTokens || 1500;
+    let r = ask(max, true);
+    if (r.code === 400 && /thinking/i.test(r.err || '')) { console.warn('Haiku: thinking could not be turned off, asking with room for it: ' + r.err); r = ask(Math.max(max * 3, 6000), false); }
+    if (r.code === 200 && r.stop === 'max_tokens') { console.warn(`Haiku: answer cut off at ${max} tokens, asking again with ${max * 2}`); const again = ask(max * 2, true); if (again.code === 200) r = again; }
+    if (r.code !== 200) { console.warn('Haiku skipped: ' + r.code + ' ' + r.err); return null; }
+    if (r.stop === 'max_tokens') console.warn('Haiku: answer still cut off');
+    return r.text || null;
   } catch (err) { console.warn('Haiku failed: ' + err.message); return null; }
 }
 
@@ -2150,12 +2169,14 @@ function debugWriteup() {
   const key = props_().getProperty('ANTHROPIC_API_KEY');
   if (!key) { console.log('ANTHROPIC_API_KEY is not set.'); return; }
   const sys = esPrompt_(esJobFields_()), said = '<dictation>\n' + TEXT + '\n</dictation>';
-  const ask = (label, user, max) => {
+  const ask = (label, user, max, noThinking) => {
     const t0 = Date.now();
     let res;
     try {
+      const body = { model: ES.CLAUDE_MODEL, max_tokens: max, system: sys, messages: [{ role: 'user', content: user }] };
+      if (noThinking) body.thinking = { type: 'disabled' };
       res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-        payload: JSON.stringify({ model: ES.CLAUDE_MODEL, max_tokens: max, system: sys, messages: [{ role: 'user', content: user }] }), muteHttpExceptions: true });
+        payload: JSON.stringify(body), muteHttpExceptions: true });
     } catch (e) { console.log(`${label}: the request itself failed after ${Math.round((Date.now() - t0) / 1000)} s: ${e.message}`); return; }
     const secs = Math.round((Date.now() - t0) / 1000), code = res.getResponseCode(), body = res.getContentText();
     if (code !== 200) { console.log(`${label}: HTTP ${code} after ${secs} s: ${body.slice(0, 400)}`); return; }
@@ -2165,14 +2186,14 @@ function debugWriteup() {
     console.log(`${label}: HTTP 200 after ${secs} s · stopped: ${j.stop_reason} · tokens in ${j.usage && j.usage.input_tokens}, out ${j.usage && j.usage.output_tokens} of ${max} · blocks: ${(j.content || []).map(b => b.type).join(',') || 'none'} · ${text.length} characters · parsed: ${ok ? 'yes, ' + n + ' option(s)' : 'NO'}`);
     if (!ok) console.log(`   ends with: ${JSON.stringify(text.slice(-160))}`);
   };
-  ask('Text only, limit 3500', said, 3500);
-  ask('Text only, limit ' + ES.WRITEUP_TOKENS, said, ES.WRITEUP_TOKENS);
+  ask('The old way (thinking on, limit 3500)', said, 3500, false);
+  ask('How the page asks now (thinking off, limit ' + ES.WRITEUP_TOKENS + ')', said, ES.WRITEUP_TOKENS, true);
   if (PHOTOS > 0) {
     let pic = null;
     try { pic = Utilities.base64Encode(UrlFetchApp.fetch('https://goldenruleplumbing1331.github.io/tech-notes/icon-512.png').getBlob().getBytes()); } catch (e) { console.log('Sample picture not fetched: ' + e.message); }
     if (pic) {
       const blocks = []; for (let i = 0; i < PHOTOS; i++) blocks.push({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: pic } });
-      ask(`With ${PHOTOS} sample photo(s), limit ${ES.WRITEUP_TOKENS}`, blocks.concat([{ type: 'text', text: said + '\n' + PHOTOS + ' photo(s) from the site are attached above.' }]), ES.WRITEUP_TOKENS);
+      ask(`With ${PHOTOS} sample photo(s) (thinking off, limit ${ES.WRITEUP_TOKENS})`, blocks.concat([{ type: 'text', text: said + '\n' + PHOTOS + ' photo(s) from the site are attached above.' }]), ES.WRITEUP_TOKENS, true);
     }
   }
 }
