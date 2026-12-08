@@ -311,6 +311,7 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
 /* ---- the model call itself: thinking off, a cut off answer asked for again with more room ---- */
 {
   store.ANTHROPIC_API_KEY = "k";
+  const ES_MULTI = "Each option on this estimate is priced individually as a standalone job. If you choose to move forward with more than one of the jobs listed, the combined total will be less than the sum of the individual prices, since the work can be completed in a single visit. Let us know which jobs you would like to have done and we will provide a revised total.";
   modelCalls.length = 0; modelReplies.length = 0;
   modelReplies.push({ code: 200, body: { stop_reason: "end_turn", content: [{ type: "text", text: '{"options":[]}' }] } });
   let out = t.realClaude("sys", "said", 6000);
@@ -326,7 +327,24 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   modelCalls.length = 0;
   modelReplies.push({ code: 200, body: { stop_reason: "max_tokens", content: [{ type: "thinking", thinking: "…" }] } }, { code: 529, body: { error: { message: "overloaded" } } });
   ok("model call: nothing usable comes back as null, not as an empty answer", t.realClaude("sys", "said", 1500) === null);
-  ok("write-up prompt: a customer note goes on every option, and several jobs carry a multiple job note", /A note the technician asks you to give the customer goes in "conditions"/.test(t.esPromptText()) && /end the conditions of EVERY option with a multiple job note/.test(t.esPromptText()) && /Material allowance/.test(t.esPromptText()) && /"3 man hours" with no tech count = techs 1, hours 3/.test(t.esPromptText()));
+  ok("write-up prompt: the customer note and the several jobs flag are asked for once, not written into each option", /returned ONCE, in "customer_note"/.test(t.esPromptText()) && /separate_jobs/.test(t.esPromptText()) && /Material allowance/.test(t.esPromptText()) && /"3 man hours" with no tech count = techs 1, hours 3/.test(t.esPromptText()));
+  // four separate jobs with the tech's own terms for doing more than one: every option ends with that note, once
+  const four = n => ({ title: "Job " + n, supply: n > 2 ? "HO" : "LABOR", description: "Work for job " + n + ". Tested for leaks.", lines: ["Do the work", "Test and cleanup"], condensed: "Job " + n + ".",
+    conditions: n === 1 ? "" : n === 2 ? ES_MULTI + "\n\nNote to customer: If multiple jobs are done during the same visit, the price will be reduced by $25 for each additional job after the first." : "Homeowner supplied: Golden Rule is not responsible for equipment defects, missing components, or manufacturer warranty on customer provided fixtures.\n\nAccess opened: Repair or finishing of drywall, ceiling, tile, or paint at access openings is not included.",
+    materials: n === 4 ? [{ said: "$75 in material", name: "Sink mounting materials allowance", qty: 1 }, { said: "p trap", name: "1 1/4 p trap", qty: 1 }] : [], hours: n === 4 ? 3 : null, techs: n === 4 ? 1 : null });
+  reply = JSON.stringify({ customer_note: "Note to customer: If multiple jobs are done during the same visit, the price will be reduced by $25 for each additional job after the first.", separate_jobs: true, private_notes: "Material allowance: up to $75 our cost, needs a marked up price", options: [1, 2, 3, 4].map(four) });
+  let pr = t.esParse_("four jobs", "new").estimate;
+  const note = "If multiple jobs are done during the same visit, the price will be reduced by $25 for each additional job after the first.";
+  ok("customer note: on every option exactly once, as its last paragraph, with no label", pr.options.length === 4 && pr.options.every(o => o.conditions.split("\n\n").pop() === note && o.conditions.split(note).length === 2), pr.options.map(o => o.conditions));
+  ok("customer note: the standard several jobs wording is not doubled up with the tech's own terms", pr.options.every(o => !/priced individually as a standalone job/.test(o.conditions)));
+  ok("conditions: labels in front of the standard wording are taken off", pr.options[2].conditions.indexOf("Golden Rule is not responsible for equipment defects") === 0 && /\n\nRepair or finishing of drywall/.test(pr.options[2].conditions) && !/Homeowner supplied:|Access opened:/.test(pr.options[2].conditions));
+  ok("a material allowance in dollars is not turned into a part; real parts stay", pr.options[3].materials.length === 1 && pr.options[3].materials[0].name === "1 1/4 p trap" && pr.options[3].hours === 3 && /Material allowance: up to \$75 our cost/.test(pr.private_notes));
+  reply = JSON.stringify({ customer_note: "", separate_jobs: true, options: [1, 2].map(four) });
+  pr = t.esParse_("two jobs", "new").estimate;
+  ok("several separate jobs, no terms given: every option ends with the standard wording", pr.options.every(o => o.conditions.split("\n\n").pop() === ES_MULTI && o.conditions.split("priced individually").length === 2), pr.options.map(o => o.conditions));
+  reply = JSON.stringify({ customer_note: "", separate_jobs: false, options: [1, 2].map(four) });
+  pr = t.esParse_("two ways", "new").estimate;
+  ok("two ways to do the same job: no several jobs wording is added", pr.options.every(o => !/priced individually/.test(o.conditions)));
 }
 
 /* ---- needs pricing: every estimate from the last 7 days with no price, whoever made it; Disregard takes one off ---- */

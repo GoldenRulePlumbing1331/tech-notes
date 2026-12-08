@@ -640,3 +640,23 @@ The one price on the customer's line is always ONE of these, picked under **Job 
 - HCP is read at most every 3 minutes (one list call); a save or a Disregard from the page refreshes it straight away.
   An estimate priced by hand in HCP can therefore stay listed for up to 3 minutes.
 - The office email still goes out only when a tech saves a write-up without a full price from the page.
+
+## Estimate — long write-ups, customer notes on every option (2026-12-08, after midnight)
+
+- **Why a four option write-up "didn't come back" (and blamed the photos).** Claude Haiku 5.5 thinks before it answers
+  unless told not to, and the thinking is paid for out of `max_tokens`. On a four option dictation it spent ~3,900
+  tokens thinking, so the answer was cut off at the 3,500 limit and never parsed; with photos the thinking used the
+  whole limit and no answer came at all, which the page reported as "the photos couldn't be read". Now every model call
+  from this script sends `thinking: {type: "disabled"}`, the write-up limit is 6,000 (four full options are ~1,800), and
+  an answer that is still cut off is asked for once more with double the room. Same dictation: 7 s instead of 24 s.
+  `debugWriteup()` in the editor shows HTTP code, stop reason, tokens and whether the answer parsed.
+- The other scripts (New Job, Job Notes, Dispatch, Order, Job Inputs, Job Clock) call the same model with small limits
+  and thinking left on. They have not been changed; a long dictation there can be cut off the same way.
+- **A note for the customer on every option.** When the tech asks for one ("add a note to each that…"), the model
+  returns it once and the script puts it at the end of every option's conditions. A dollar amount the tech states for
+  such a note is allowed ("reduced by $25 for each additional job"). With several separate jobs and no terms given, the
+  standard several-jobs wording goes on every option instead. Two ways of doing the same job get neither.
+- Conditions never carry a label in front ("Homeowner supplied:"). A material allowance in dollars ("$75 in material,
+  our cost") is not turned into a part: it goes to the office note as "Material allowance: …" for someone to price.
+- "3 man hours" with no tech count = 1 tech, 3 hours. What the tech says about pricing or what a photo seems to show
+  stays in the office note, not the customer wording.

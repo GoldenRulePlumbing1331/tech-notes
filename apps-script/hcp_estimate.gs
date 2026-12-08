@@ -228,8 +228,9 @@ const ES_RULES_ = [
   '- Water softener and filtration: salt is homeowner supplied unless the technician says Golden Rule provides it; manufacturer specific parts are the homeowner\'s responsibility; carbon filter installs note a 24 hour settling period with limited water use.',
   '- Excavation entries exclude landscaping restoration unless it is priced separately.',
   '- Never invent brands, model numbers, warranty terms or code requirements the technician did not say. Never mention a price or an hourly rate anywhere. The one exception: a dollar amount the technician tells you to put in a note to the customer (a discount, a credit) is written as they said it.',
-  '- A note the technician asks you to give the customer goes in "conditions", in clean customer wording, on every option it applies to ("a note on each" means every option).',
-  '- Several separately priced jobs on one estimate: end the conditions of EVERY option with a multiple job note. If the technician gave their own terms for doing more than one (for example a set amount off each additional job), write those terms. Otherwise use exactly: ' + JSON.stringify(ES_MULTI_JOB_),
+  '- A note the technician asks you to give the customer on the options ("add a note to each that...") is returned ONCE, in "customer_note", as one or two clean customer facing sentences. It is added to every option for you: do not also write it in any option\'s conditions.',
+  '- Never write wording about doing several jobs together or combined pricing in conditions. Set "separate_jobs" instead and the standard wording is added for you.',
+  '- In conditions write the sentences only, never a label in front of them (no "Homeowner supplied:", "Access opened:", "Note to customer:").',
   '- What the technician says about pricing, how sure they are, or what they assume from a photo ("should be a normal clog", "this one is from the price book", "allow 3 man hours") is for the office: use it for hours, service and private_notes, never in the customer wording.',
   'Standard wording for "conditions" (copy exactly when it applies; adapt only where noted):',
   '- Homeowner supplied: Golden Rule is not responsible for equipment defects, missing components, or manufacturer warranty on customer provided fixtures.',
@@ -237,7 +238,7 @@ const ES_RULES_ = [
   '- Access opened: Repair or finishing of drywall, ceiling, tile, or paint at access openings is not included.',
   '- Angle stops, only if the technician raised it: If the existing angle stops are seized, leaking, or will not shut off fully, replacement will be quoted separately.',
   '- Aged plumbing, only if the technician raised it (adapt the first sentence to the job): Existing drain piping shows significant corrosion. Once the old assembly is removed, the trap or connecting drain line may also need replacement if it is found deteriorated or won\'t accept a sound connection. Any additional piping replacement will be quoted separately before work continues.',
-  '- Maximum price, only if the technician said the price is a maximum: Pricing reflects the maximum anticipated cost for this scope. If existing conditions allow the work to proceed without complications, the final invoice may be adjusted lower to reflect actual time and materials.',
+  '- Maximum price, only if the technician said the price of the job is a maximum (an allowance for hours or for materials is not that): Pricing reflects the maximum anticipated cost for this scope. If existing conditions allow the work to proceed without complications, the final invoice may be adjusted lower to reflect actual time and materials.',
   'Example lines for "Bradford White 50 gallon electric, GR supplied": Removal of existing water heater | Cleanup and repair of nearby piping, as required | Purchase and installation of a new Bradford White 50 Gallon, Electric water heater | Installation of expansion tank per code requirements (if on public water) | Fill and start water heater | Test and cleanup',
   'Example description: A 50 gallon electric water heater installation includes removal and disposal of the existing unit, setting the new tank in place, and making all necessary connections to bring it into service. Installation also includes hauling away the old unit.',
 ].join('\n');
@@ -278,6 +279,16 @@ function esBareTitle_(t) {
 function esFullTitle_(title, supply) { return (esBareTitle_(title) || 'Proposed work') + ' (' + (ES_SUPPLY_[supply] || ES_SUPPLY_.GR) + ')'; }
 
 /** One option's wording, cleaned: no dashes, plain action lines, the HO disclaimer always present on HO supplied work. */
+/**
+ * Conditions as the customer should read them: one paragraph per condition, no label in front ("Homeowner supplied:"),
+ * and none of the several-jobs wording (the script adds that itself, once per option, so it can't be doubled or missed).
+ */
+function esConditions_(text) {
+  const drop = ES_MULTI_JOB_.slice(0, 60).toLowerCase();
+  return esNoDash_(String(text || '')).split(/\n+/).map(par => par.replace(/^\s*(?:homeowner supplied|ho supplied|access opened|maximum price|note to (?:the )?customer|customer note|faucet or sink install|angle stops|aged plumbing|multiple jobs?)\s*:\s*/i, '').trim())
+    .filter(par => par && par.toLowerCase().indexOf(drop) !== 0).join('\n\n');
+}
+
 function esWriteup_(o, i) {
   o = o || {};
   const sup = String(o.supply || '').toUpperCase().replace(/[^A-Z]/g, '');
@@ -285,8 +296,8 @@ function esWriteup_(o, i) {
   const rawLines = Array.isArray(o.lines) ? o.lines : String(o.lines || '').split(/\n|\s\|\s/);
   const lines = rawLines.map(x => esNoDash_(String(x || '').replace(/^\s*(?:[-•*]|\d+[.)])\s*/, ''))).filter(Boolean).slice(0, 14).map(x => x.slice(0, 220));
   const description = esNoDash_(String(o.description || '').replace(/\s*\n+\s*/g, ' ')).slice(0, 900);
-  let conditions = esNoDash_(String(o.conditions || '')).slice(0, 1200);
-  if (supply === 'HO' && !/not responsible for equipment defects/i.test(conditions + ' ' + description)) conditions = (conditions ? conditions + '\n' : '') + ES_HO_CLAUSE_;
+  let conditions = esConditions_(o.conditions).slice(0, 1200);
+  if (supply === 'HO' && !/not responsible for equipment defects/i.test(conditions + ' ' + description)) conditions = (conditions ? conditions + '\n\n' : '') + ES_HO_CLAUSE_;
   return {
     title: esNoDash_(esBareTitle_(o.title || o.name) || `Option ${(i || 0) + 1}`).slice(0, 100),
     supply: supply, description: description, lines: lines,
@@ -313,6 +324,8 @@ function esPrompt_(jf) {
     '  estimate_number (digits, ONLY if the technician said this goes on an existing estimate by its number, e.g. "add this to estimate 2224"; otherwise "")',
     '  visit_date, visit_time    (only if an estimate VISIT is scheduled: YYYY-MM-DD and HH:MM 24-hour)',
     '  message         (always "")',
+    '  customer_note   (the note the technician asked to give the customer on the options, in clean customer wording; "" when they asked for none)',
+    '  separate_jobs   (true when the options are different jobs that could each be done on their own; false when they are different ways to do the same job, or there is only one option)',
     '  private_notes   (for the office only: things to verify, pricing doubts, access notes. Short points, ONE PER LINE, at most 4 lines, each under 15 words, no lead in and no restating the job. Example: "Confirm who supplies the hoses\nDryer: replacing the unit or only its hose?". Never customer wording. "" if none.)',
     '  photo_details   (ONLY when photos are attached: what is clearly readable in them that matters for the job: brand, model number, serial number, size or capacity, fuel, manufacture date, pipe material. One short line per photo that shows something. "" when there are no photos or nothing is readable.)',
     '  options: [ { "title": "", "supply": "GR"|"HO"|"LABOR", "description": "", "lines": [""], "condensed": "", "conditions": "",',
@@ -368,13 +381,22 @@ function esParse_(text, mode, estimateNumber, photos) {
   const raw = (Array.isArray(f.options) ? f.options : []).filter(o => o && (o.title || o.name || o.description));
   const options = (raw.length ? raw : [{ title: 'Proposed work' }]).map((o, i) => {
     const w = esWriteup_(o, i);
-    w.materials = esSaidMaterials_(o.materials);
+    w.materials = esSaidMaterials_(o.materials).filter(mt => !/allowance/i.test(mt.name + ' ' + mt.said));   // "$75 in material" is a note for the office, not a part
     const hours = Number(o.hours), techs = Math.round(Number(o.techs));
     w.hours = hours > 0 && hours <= 200 ? Math.round(hours * 100) / 100 : null;
     w.techs = techs >= 1 && techs <= 8 ? techs : null;
     const service = String(o.service || o.search || '').trim().slice(0, 80);
     w.services = service ? esPriceSearch_(service) : [];          // flat rate book: offered, never applied by itself
     return w;
+  });
+  // One customer note for every option: the tech's own (say, an amount off each additional job), or the standard several-jobs
+  // wording when the options are separate jobs. Added here, not by the model, so every option gets it exactly once.
+  const custNote = esNoDash_(String(f.customer_note || '').replace(/\s*\n+\s*/g, ' ').replace(/^\s*note to (?:the )?customer\s*:\s*/i, '').trim()).slice(0, 400);
+  const separate = f.separate_jobs === true || /^(true|yes)$/i.test(String(f.separate_jobs || ''));
+  const everyOption = custNote || (separate && options.length > 1 ? ES_MULTI_JOB_ : '');
+  if (everyOption) options.forEach(o => {
+    const kept = o.conditions.split(/\n\n+/).filter(par => par && par.toLowerCase() !== everyOption.toLowerCase());
+    o.conditions = kept.concat([everyOption]).join('\n\n').slice(0, 1400);
   });
   // Every material named is looked up in the material price book; the tech confirms each match on the page.
   esMatCandidates_(options.reduce((all, o) => all.concat(o.materials), []));
