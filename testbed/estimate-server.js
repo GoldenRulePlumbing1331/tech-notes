@@ -49,7 +49,8 @@ function fakeHcp(method, p, body) {
   if (route === "/jobs") return { jobs: [], total_pages: 0 };
   if (method === "get" && route === "/estimates") {
     // newest first, 100 a page; older numbers have gaps (every 7th was skipped), like deleted estimates in HCP
-    const all = Object.keys(EST).map(k => ({ id: EST[k].id, estimate_number: EST[k].estimate_number, work_status: "unscheduled", customer: { id: "c1" }, address: EST[k].address, created_at: "2026-12-07T15:00:00Z", options: EST[k].options.map(o => ({ id: o.id, name: o.name, total_amount: 0, approval_status: "awaiting response" })) }));
+    const all = Object.keys(EST).map(k => ({ id: EST[k].id, estimate_number: EST[k].estimate_number, work_status: EST[k].work_status || "unscheduled", customer: EST[k].customer || { id: "c1" }, address: EST[k].address, created_at: EST[k].created_at || new Date(Date.now() - 3600000).toISOString(),
+      options: EST[k].options.map(o => ({ id: o.id, name: o.name, status: o.status || "needs scheduling", total_amount: o.lines.reduce((t, l) => t + l.unit_price * l.quantity, 0), approval_status: o.approval || null })) }));
     for (let n = 2290; n >= 1900; n--) if (n % 7) all.push({ id: "old_" + n, estimate_number: String(n), work_status: n === 1950 ? "completed" : "unscheduled", customer: { id: "c1" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, created_at: "2026-06-01T15:00:00Z", options: [{ id: "oo" + n, name: "Old option", total_amount: 45000, approval_status: "awaiting response" }] });
     all.sort((a, b) => Number(b.estimate_number) - Number(a.estimate_number));
     const pg = Number(q.page) || 1; listReads++;
@@ -305,6 +306,40 @@ ok("a long note is cut at a whole line, never mid line", (() => { const n = t.es
 reply = JSON.stringify({ title: "Toilet Replacement (HO Supplied)", supply: "HO", description: "Golden Rule will replace the toilet. Tested for leaks.", lines: ["Remove toilet", "Set toilet", "Test and cleanup"], condensed: "Replace toilet.", conditions: "" });
 w = t.esRewrite_({ title: "toilet swap", supply: "GR", description: "swap toilet", lines: "pull old\nset new", condensed: "", conditions: "" });
 ok("rewrite: wording polished, the tech's supply choice stands", w.title === "Toilet Replacement" && w.supply === "GR" && w.lines.length === 3 && !/not responsible/.test(w.conditions), w);
+
+/* ---- needs pricing: every estimate from the last 7 days with no price, whoever made it; Disregard takes one off ---- */
+{
+  const ago = d => new Date(Date.now() - d * 86400000).toISOString();
+  const mk = (id, num, days, opts, extra) => { EST[id] = Object.assign({ id, estimate_number: String(num), created_at: ago(days), customer: { id: "c9", first_name: "Roberta", last_name: "Reilly" }, address: { street: "1432 Roswell Ln", city: "West Chester", state: "PA", zip: "19380" }, options: opts }, extra || {}); };
+  const before = t.esPending_().map(x => x.id);
+  mk("np_blank", 2401, 1, [{ id: "npo1", name: "Option #1", lines: [] }]);                                                   // started in HCP, nothing on it
+  mk("np_typed", 2402, 2, [{ id: "npo2", name: "Option #1", lines: [{ id: "x1", name: "Rough scope", description: "", quantity: 1, unit_price: 0 }] }]);   // a $0 line typed in HCP
+  mk("np_old", 2400, 8, [{ id: "npo3", name: "Option #1", lines: [] }]);                                                     // older than 7 days
+  mk("np_priced", 2404, 1, [{ id: "npo4", name: "Option #1", lines: [] }, { id: "npo5", name: "Water Heater", lines: [{ id: "x2", name: "WH", description: "", quantity: 1, unit_price: 185000 }] }]);
+  mk("np_cancel", 2405, 1, [{ id: "npo6", name: "Option #1", lines: [] }], { work_status: "canceled" });
+  mk("np_none", 2406, 3, []);                                                                                                // no options at all
+  delete cacheStore.es_np_scan;
+  let pl = t.esPending_().filter(x => before.indexOf(x.id) === -1);
+  ok("needs pricing: estimates made in HCP in the last 7 days with no price are listed, newest first", pl.map(x => x.id).join() === "np_blank,np_typed,np_none" && pl.every(x => x.src === "hcp") && pl[0].customer === "Roberta Reilly" && pl[0].number === "2401" && pl[0].options[0].name === "Option #1" && pl[0].options[0].needs.join() === "no price" && pl[2].options[0].name === "No options yet", pl.map(x => x.id + ":" + x.src));
+  ok("needs pricing: older than 7 days, canceled, or with a price on any option is left off", ["np_old", "np_priced", "np_cancel"].every(id => !pl.some(x => x.id === id)));
+  const reads = listReads; t.esPending_(); t.esPending_();
+  ok("needs pricing: HCP is read once, then the list is served from the 3 minute copy", listReads === reads);
+  r = t.esDismiss_("np_typed", "Kyle Hunt");
+  ok("disregard: the estimate comes off the list and nothing is written to HCP", r.ok && !r.pending.some(x => x.id === "np_typed") && r.pending.some(x => x.id === "np_blank") && EST.np_typed.options[0].lines.length === 1);
+  delete cacheStore.es_np_scan;
+  ok("disregard: it stays off when the list is read from HCP again", !t.esPending_().some(x => x.id === "np_typed") && /np_typed/.test(store.NP_SKIP));
+  // a write-up saved from the page onto the blank one, with no price: now it is ours (what was said is kept), listed once
+  r = t.esCreate_({ req_id: "np1", customer_id: "c9", estimate_id: "np_blank", estimate: { priced: false, options: [optIn({ title: "Hose Bib Replacement" })] } }, "Kyle Hunt");
+  pl = t.esPending_().filter(x => x.id === "np_blank");
+  ok("needs pricing: a write-up saved from the page is listed once, as one that can be priced here", r.ok && pl.length === 1 && pl[0].src === "tool" && pl[0].by === "Kyle Hunt" && /Hose Bib Replacement/.test(pl[0].options[0].name));
+  // priced from the page onto an estimate HCP listed as unpriced: off the list straight away
+  r = t.esCreate_({ req_id: "np2", customer_id: "c9", estimate_id: "np_none", estimate: { priced: true, options: [optIn({ title: "Faucet Replacement", labor: { mode: "flat", flat: 32500 }, materials: [] })] } }, "Kyle Hunt");
+  ok("needs pricing: priced from the page, it leaves the list without waiting for the 3 minutes", r.ok && !r.pending.some(x => x.id === "np_none"), r.error || r.pending.map(x => x.id));
+  // a write-up from 9 days ago: not listed, but what was said is still kept
+  const old = JSON.parse(store.NP_np_blank); old.at = Date.now() - 9 * 86400000; store.NP_np_blank = JSON.stringify(old);
+  ok("needs pricing: a write-up older than 7 days is off the list, and what the tech said is still kept", !t.esPending_().some(x => x.id === "np_blank") && !!store.NP_np_blank);
+  ok("disregard: needs an estimate id", (() => { try { t.esDismiss_("", "x"); return false; } catch (e) { return /Which estimate/.test(e.message); } })());
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

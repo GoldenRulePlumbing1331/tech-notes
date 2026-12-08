@@ -15,7 +15,7 @@ function endpointKeys(configJsPath) {
 const EMPS = [{ id: "e1", name: "Kyle Hunt" }, { id: "e2", name: "Mike Smith" }, { id: "e3", name: "Dave Jones" }];
 const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());   // the pages compare this with the phone's own date
 const GOOD = "12345678";
-const estimateState = { priced: false };   // the Estimate mock's needs pricing list empties once the write-up is priced
+const estimateState = { priced: false, skipped: false };   // the Estimate mock's needs pricing list empties once the write-up is priced
 
 function job(n) {
   return { id: "job_" + n, number: String(n), customer: "Test Customer", company: "", phone: "6105551212", address: "1319 Pottstown Pike, West Chester",
@@ -131,12 +131,16 @@ const handlers = {
     const WAX = { uuid: "m6", name: "Wax Ring w/ Horn", price: 900, cost: 310, uom: "each", part: "888001", category: "Toilet Parts" };
     const PEND = { id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", at: 1765116600000, when: "Mon Dec 7, 9:10 AM",
                    options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", needs: ["labor", "1 material"] }] };
+    // an estimate started in HCP with nothing priced on it: listed from HCP, can be disregarded
+    const PEND_HCP = { id: "csr_h1", number: "2380", customer: "Roberta Reilly", address: "1432 Roswell Ln, West Chester, PA 19380", by: "", at: 1765116000000, when: "Mon Dec 7, 9:00 AM", src: "hcp",
+                       options: [{ id: "o_h1", name: "Option #1", needs: ["no price"] }] };
+    const pendingList = () => (estimateState.priced ? [] : [PEND]).concat(estimateState.skipped ? [] : [PEND_HCP]);
     const EST_HIT = { id: "est_7", number: "2301", status: "unscheduled", closed: false, created: "Dec 7, 2026", address: "40 Lake Rd, Exton, PA 19341", waiting: true,
                       customer: { id: "c9", display_name: "RoeJane", first_name: "Jane", last_name: "Roe", company: "", email: "", phones: [{ label: "Mobile", number: "6105559999", text: "(610) 555-9999" }], addresses: [{ id: "a9", type: "service", street: "40 Lake Rd", city: "Exton", state: "PA", zip: "19341", text: "40 Lake Rd, Exton, PA 19341" }] },
                       options: [{ name: "Hose Bib Replacement (GR Supplied)", total: 0, approval: "awaiting response" }] };
     switch (p.action) {
       case "init": return { ok: true, who: "Kyle Hunt", me: "e1", employees: EMPS, today: TODAY, job_types: [{ id: "t1", name: "Service" }], business_units: [{ id: "b1", name: "Plumbing" }], usual_unit: { t1: "b1" }, price_book: true,
-                            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: estimateState.priced ? [] : [PEND], photos: true };
+                            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: pendingList(), photos: true };
       case "warm": return { ok: true, materials: 450 };
       case "parse": return Object.assign(p.mode === "estimate" ? (p.estimate_number === "2301" ? { estimate_hit: EST_HIT } : { estimate_miss: p.estimate_number }) : {}, { ok: true, fields: p.mode === "estimate" ? {} : { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, matches: [],
         estimate: { message: "", private_notes: "Flange looked rough." + ((p.photos || []).length ? "\nFrom the photos: Kohler K-3658" : ""), ai: true, photos_sent: (p.photos || []).length, photos_read: (p.photos || []).length > 0 && !/unreadable/.test(p.text), options: [{ title: "Kohler Highline Toilet Installation", supply: "GR",
@@ -151,14 +155,14 @@ const handlers = {
       case "material": return { ok: true, candidates: /stop/.test(p.q) ? [STOP] : [] };
       case "rewrite": return { ok: true, option: Object.assign({}, p.option, { description: "Polished. " + p.option.description }) };
       case "photo": return p.estimate_id === "est_9" && p.option_id === "o9" && p.data ? { ok: true, name: "est2302_" + p.n + ".jpg" } : { ok: false, error: "bad photo" };
-      case "create": return { ok: true, estimate_id: "est_9", photo_option_id: "o9", estimate_number: "2302", message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $375.00 ($327.50 rounded up) so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: [PEND] };
-      case "pending": return { ok: true, pending: [PEND] };
+      case "create": return { ok: true, estimate_id: "est_9", photo_option_id: "o9", estimate_number: "2302", message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $375.00 ($327.50 rounded up) so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: pendingList() };
+      case "pending": return { ok: true, pending: pendingList() };
       case "draft": return { ok: true, id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", when: "Mon Dec 7, 9:10 AM", note: "Check the shutoff inside.", url: "https://pro.housecallpro.com/app/estimates/est_7",
         options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", supply: "GR", total: 0, needs: ["labor", "1 material"], labor: { mode: "hours", techs: 1, hours: 1.5 },
           lines: [{ id: "l1", name: "Hose Bib Replacement (GR Supplied)", description: "Replace the frost free hose bib on the back wall.\n\nRemove existing hose bib\nInstall new hose bib\nTest and cleanup", quantity: 1, unit_price: 0, unit_cost: 0 }],
           materials: [{ said: "a stop", name: "1/2 angle stop", qty: 1, uuid: "", candidates: [STOP], book_ok: true }] }] };
-      case "priceit": estimateState.priced = true; return { ok: true, done: true, message: "✅ Prices saved on Estimate #2301.\nHose Bib Replacement (GR Supplied): $275.00 ($243.50 rounded up), margin 42.6%\nIt’s off the needs pricing list.", pending: [] };
-      case "dismiss": estimateState.priced = true; return { ok: true, pending: [] };
+      case "priceit": estimateState.priced = true; return { ok: true, done: true, message: "✅ Prices saved on Estimate #2301.\nHose Bib Replacement (GR Supplied): $275.00 ($243.50 rounded up), margin 42.6%\nIt’s off the needs pricing list.", pending: pendingList() };
+      case "dismiss": if (p.estimate_id === "csr_h1") estimateState.skipped = true; else estimateState.priced = true; return { ok: true, pending: pendingList() };
     }
     return { ok: false, error: "Unknown action." };
   },

@@ -623,3 +623,19 @@ The one price on the customer's line is always ONE of these, picked under **Job 
 - The private note shows the working: `RECOMMENDED: labor $450.00 + materials $319.00 = $769.00, rounded up to $775.00`,
   or `FLAT PRICE: $610.00 (price book: …). Materials are not added to it.`
 - `esRoundUp_()` in the script and `roundUp()` on the page are the same sum; the server's is the one saved.
+
+## Estimate — Needs pricing covers every unpriced estimate from the last 7 days (2026-12-07, late)
+
+- The list at the top of the Estimate page is now read from HCP: **every estimate created in the last 7 days with no
+  price on it**, whoever made it and wherever (an estimate started in HCP whose "Option #1" is still empty counts). An
+  estimate is left off once any option on it has an amount, or when it is canceled / finished / approved / declined.
+- Write-ups saved from the page that still miss part of their price (a part with no price, labor not set) stay on the
+  list as before, for 7 days, and are the ones that can be priced right on the page. What the tech said for them is
+  kept 60 days (`PENDING_KEEP_DAYS`) in case the window (`PENDING_DAYS`, 7) is widened.
+- Tapping an estimate **made in HCP** switches the page to "Estimate #" with its number filled in, ready for the
+  write-up. Tapping one written up on the page opens "Price this estimate" as before.
+- **Disregard** on each row takes it off the list for everyone and keeps it off (script property `NP_SKIP`, forgotten
+  after 30 days). Nothing is changed in HCP. "Priced in HCP: take it off the list" inside the pricing card does the same.
+- HCP is read at most every 3 minutes (one list call); a save or a Disregard from the page refreshes it straight away.
+  An estimate priced by hand in HCP can therefore stay listed for up to 3 minutes.
+- The office email still goes out only when a tech saves a write-up without a full price from the page.
