@@ -80,6 +80,7 @@ const ES = {
   LABOR_RATE: 150,      // dollars billed per tech-hour
   LABOR_COST: 100,      // dollars it costs per tech-hour, fully loaded
   MARGIN_FLOOR: 30,     // percent; the page shows the price that clears it
+  WRITEUP_TOKENS: 8000, // room for the model's answer: four options with every field ran past the old 3,500 and came back cut off
   PENDING_DAYS: 7,      // the needs pricing list covers estimates from this many days back
   PENDING_KEEP_DAYS: 60, // what a tech said for a write-up (hours, parts) is kept this long, so an older one can still be priced if the window is widened
   ALERT_TO: 'Info@GoldenRulePH.com',   // who is emailed when a write-up needs a price (reaches all office staff). Script property PRICING_ALERT_TO overrides it; "none" turns the email off.
@@ -2135,4 +2136,43 @@ function scanNoteBreaks() {
   console.log(`Jobs: ${jobs.notes} notes read. Jobs + estimates: ${tally.notes} notes, ${tally.ours} written by our tools (skipped).`);
   console.log(`Typed in HCP with a line break stored as <br>: ${tally.br}. Stored as a plain newline: ${tally.nl}.`);
   console.log('Around the break: ' + (samples.join('  |  ') || 'no multi line notes found'));
+}
+
+/**
+ * Run from the editor. READ-ONLY (talks to the model only, nothing goes to HCP). Sends the dictation below the way the
+ * page does and logs what came back: HTTP code, why the model stopped, how long the answer was, and whether it parsed.
+ * Run it when a write-up "didn't come back" to see why. PHOTOS > 0 adds that many sample pictures (the app icon) to
+ * exercise the photo path.
+ */
+function debugWriteup() {
+  const TEXT = "I've attached pictures of what needs to be done and relevant images of each.\n\nI'd like each one to be a different option, as well as a note of each to the customer that if multiple jobs are done during the same visit that the price would be reduced by $25 for each additional job after the 1st.\n\nOption 1: It looks like we'll have plenty of access to the tub drain from below, assuming that's what the images is showing.\n\nOption 2: Kitchen drain line will likely just be a normal kitchen clog.\n\nOption 3: Installation of a homeowner supplied toilet will just be from the price book.\n\nOption 4: installation of homeowner supplied archer pedestal sink; make a note that the new sink will need to be mounted/braced to the wall and that we may need to open the wall to add a backer board if there isn't already one present. We also don't do drywall repair but will try to keep it from having a large scar, as able\n\nThis isn't a pricebook item, more of a price based on conditions. I'd allow for 3 manhours for this one, and likely a maximum of $75 in material, our cost.";
+  const PHOTOS = 2;
+  const key = props_().getProperty('ANTHROPIC_API_KEY');
+  if (!key) { console.log('ANTHROPIC_API_KEY is not set.'); return; }
+  const sys = esPrompt_(esJobFields_()), said = '<dictation>\n' + TEXT + '\n</dictation>';
+  const ask = (label, user, max) => {
+    const t0 = Date.now();
+    let res;
+    try {
+      res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+        payload: JSON.stringify({ model: ES.CLAUDE_MODEL, max_tokens: max, system: sys, messages: [{ role: 'user', content: user }] }), muteHttpExceptions: true });
+    } catch (e) { console.log(`${label}: the request itself failed after ${Math.round((Date.now() - t0) / 1000)} s: ${e.message}`); return; }
+    const secs = Math.round((Date.now() - t0) / 1000), code = res.getResponseCode(), body = res.getContentText();
+    if (code !== 200) { console.log(`${label}: HTTP ${code} after ${secs} s: ${body.slice(0, 400)}`); return; }
+    const j = JSON.parse(body), text = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    const m = text.match(/\{[\s\S]*\}/); let ok = false, n = 0;
+    if (m) { try { const f = JSON.parse(m[0]); ok = true; n = (f.options || []).length; } catch (_) {} }
+    console.log(`${label}: HTTP 200 after ${secs} s · stopped: ${j.stop_reason} · tokens in ${j.usage && j.usage.input_tokens}, out ${j.usage && j.usage.output_tokens} of ${max} · blocks: ${(j.content || []).map(b => b.type).join(',') || 'none'} · ${text.length} characters · parsed: ${ok ? 'yes, ' + n + ' option(s)' : 'NO'}`);
+    if (!ok) console.log(`   ends with: ${JSON.stringify(text.slice(-160))}`);
+  };
+  ask('Text only, limit 3500', said, 3500);
+  ask('Text only, limit ' + ES.WRITEUP_TOKENS, said, ES.WRITEUP_TOKENS);
+  if (PHOTOS > 0) {
+    let pic = null;
+    try { pic = Utilities.base64Encode(UrlFetchApp.fetch('https://goldenruleplumbing1331.github.io/tech-notes/icon-512.png').getBlob().getBytes()); } catch (e) { console.log('Sample picture not fetched: ' + e.message); }
+    if (pic) {
+      const blocks = []; for (let i = 0; i < PHOTOS; i++) blocks.push({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: pic } });
+      ask(`With ${PHOTOS} sample photo(s), limit ${ES.WRITEUP_TOKENS}`, blocks.concat([{ type: 'text', text: said + '\n' + PHOTOS + ' photo(s) from the site are attached above.' }]), ES.WRITEUP_TOKENS);
+    }
+  }
 }
