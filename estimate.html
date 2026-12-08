@@ -66,6 +66,9 @@
   .need { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
   .need b { display: block; }
   .need span { display: block; font-size: 14px; color: var(--muted); }
+  .needrow { display: flex; gap: 6px; align-items: stretch; margin-bottom: 8px; }
+  .needrow .need { flex: 1; margin-bottom: 0; min-width: 0; }
+  .needrow .skip { flex: none; margin: 0; width: auto; padding: 0 10px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -84,11 +87,12 @@
 
 <div id="app" class="hidden">
 
-<!-- Needs pricing: write-ups saved with no price, waiting for anyone to price them -->
+<!-- Needs pricing: every estimate from the last 7 days with no price yet (from HCP, whoever made it), plus write-ups from this page still missing part of theirs -->
 <div class="card hidden" id="needCard">
   <h2 id="needTitle">Needs pricing</h2>
   <div id="needList"></div>
-  <div class="hint">Write-ups saved without a price. Tap one to price it. The wording isn't changed.</div>
+  <div class="hint">Estimates from the last 7 days with no price yet. Tap one to price it or write it up. Disregard takes it off this list; nothing changes in HCP.</div>
+  <div class="status" id="needMsg"></div>
 </div>
 
 <div class="card hidden" id="priceCard">
@@ -950,14 +954,33 @@
     var box = $("needList"); box.innerHTML = "";
     $("needTitle").textContent = "Needs pricing (" + S.pending.length + ")";
     S.pending.forEach(function (e) {
+      var row = el("div", "needrow");
       var b = el("button", "need"); b.type = "button";
-      b.appendChild(el("b", null, (e.customer || "Customer") + (e.number ? " · Estimate #" + e.number : "")));
+      var label = (e.customer || "Customer") + (e.number ? " · Estimate #" + e.number : "");
+      b.appendChild(el("b", null, label));
       b.appendChild(el("span", null, e.options.map(function (o) { return o.name + " (" + (o.needs || []).join(", ") + ")"; }).join("; ")));
-      b.appendChild(el("span", null, [e.address, e.by ? "by " + e.by : "", e.when].filter(Boolean).join(" · ")));
-      b.onclick = function () { openDraft(e.id); };
-      box.appendChild(b);
+      b.appendChild(el("span", null, [e.address, e.src === "hcp" ? "made in HCP" : (e.by ? "by " + e.by : ""), e.when].filter(Boolean).join(" · ")));
+      // one written up here carries what the tech said, so it can be priced right away; one made in HCP gets written up by its number
+      b.onclick = function () { if (e.src === "hcp") startOn(e); else openDraft(e.id); };
+      var skip = el("button", "btn sm skip", "Disregard"); skip.type = "button";
+      skip.onclick = function () {
+        if (!confirm("Take " + label + " off the Needs pricing list?\nNothing changes in HCP.")) return;
+        skip.disabled = true; say("needMsg", "");
+        api("dismiss", { estimate_id: e.id }).then(function (r) {
+          if (!r.ok) { skip.disabled = false; say("needMsg", "❌ " + r.error, "err"); return; }
+          renderNeeds(r.pending);
+        });
+      };
+      row.appendChild(b); row.appendChild(skip); box.appendChild(row);
     });
     show($("needCard"), S.pending.length > 0 && !P.id);
+  }
+  // An estimate made in HCP with no price: switch to "Estimate #" with its number filled in, ready to describe the work.
+  function startOn(e) {
+    if (!e.number) { say("needMsg", "That estimate has no number yet. Open it in HCP.", "warn"); return; }
+    setMode("estimate"); $("estNum").value = e.number;
+    say("talkMsg", "Estimate #" + e.number + (e.customer ? " for " + e.customer : "") + " has no price yet. Say or type the work, then tap Write it up. The write-up goes onto that estimate.", "warn");
+    $("heard").scrollIntoView({ behavior: "smooth", block: "center" }); $("heard").focus();
   }
   function closePrice() { P.id = ""; P.draft = null; show($("priceCard"), false); renderNeeds(S.pending); }
   $("priceClose").onclick = closePrice;

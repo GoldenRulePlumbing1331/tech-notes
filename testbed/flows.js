@@ -75,7 +75,13 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   const dictate = async () => { await page.fill("#heard", "John Doe 12 Main St swap the toilet for a Kohler Highline we supply it wax ring a stop and a disposal two hours"); await page.click("#lookup"); await page.waitForTimeout(700); };
   await page.goto(U("estimate.html")); await page.waitForTimeout(700);
   ok("estimate: estimator defaults to me", (await page.inputValue("#jEmp")) === "e1");
-  ok("estimate: Needs pricing list shows the write-up that's waiting", await vis("#needCard") && /Needs pricing \(1\)/.test(await txt("#needTitle")) && /DoeJohn · Estimate #2301/.test(await txt("#needList")) && /labor, 1 material/.test(await txt("#needList")), await txt("#needList"));
+  ok("estimate: Needs pricing list shows the write-up that's waiting", await vis("#needCard") && /Needs pricing \(2\)/.test(await txt("#needTitle")) && /DoeJohn · Estimate #2301/.test(await txt("#needList")) && /labor, 1 material/.test(await txt("#needList")), await txt("#needList"));
+  ok("estimate: an estimate made in HCP with no price is on the list too, each with a Disregard button", /Roberta Reilly · Estimate #2380/.test(await txt("#needList")) && /Option #1 \(no price\)/.test(await txt("#needList")) && /made in HCP/.test(await txt("#needList")) && (await page.locator("#needList .skip").count()) === 2);
+  await page.click('#needList .needrow:has-text("Roberta Reilly") .need'); await page.waitForTimeout(200);
+  ok("estimate: tapping one made in HCP sets up a write-up on that estimate number", (await page.getAttribute('#custMode button[data-mode="estimate"]', "aria-pressed")) === "true" && (await page.inputValue("#estNum")) === "2380" && /Estimate #2380 for Roberta Reilly has no price yet/.test(await txt("#talkMsg")));
+  await page.click('#needList .needrow:has-text("Roberta Reilly") .skip'); await page.waitForTimeout(400);
+  ok("estimate: Disregard takes it off the list and tells the server which one", /Needs pricing \(1\)/.test(await txt("#needTitle")) && !/Roberta Reilly/.test(await txt("#needList")) && log.some(l => l.key === "estimate" && /"action":"dismiss"/.test(l.body) && /"estimate_id":"csr_h1"/.test(l.body)), await txt("#needList"));
+  await page.fill("#estNum", ""); await page.click('#custMode button[data-mode="auto"]');
   ok("estimate: the material price book is read behind the page", log.some(l => l.key === "estimate" && /"action":"warm"/.test(l.body)));
   await dictate();
   ok("estimate: new-customer card (no match)", await vis("#confirmCard") && (await page.inputValue("#nFirst")) === "John");

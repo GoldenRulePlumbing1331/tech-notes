@@ -49,10 +49,10 @@
  *   photo     {estimate_id, option_id, number, req_id, n, mime, data(base64)} → attaches one photo to that estimate option
  *             (POST /estimates/{id}/options/{id}/attachments, multipart). Sent one at a time after "create" succeeds.
  *             Attachments stay off the customer's view unless someone attaches them for the customer in HCP.
- *   pending   {}                              → the needs pricing list
+ *   pending   {}                              → the needs pricing list: estimates from the last 7 days with no price (from HCP) + write-ups missing part of theirs
  *   draft     {estimate_id}                   → one waiting estimate, read fresh from HCP, ready to price
  *   priceit   {estimate_id, options, private_notes} → prices onto the lines already in HCP (wording untouched)
- *   dismiss   {estimate_id}                   → off the needs pricing list, nothing changed in HCP
+ *   dismiss   {estimate_id}                   → disregard: off the needs pricing list and kept off, nothing changed in HCP
  *
  * ───────────── CUSTOMER HISTORY (history.html) ─────────────
  * The Customer History page (it took the Estimate tile's place on the home page, Nov 2026) runs in this same
@@ -80,7 +80,8 @@ const ES = {
   LABOR_RATE: 150,      // dollars billed per tech-hour
   LABOR_COST: 100,      // dollars it costs per tech-hour, fully loaded
   MARGIN_FLOOR: 30,     // percent; the page shows the price that clears it
-  PENDING_DAYS: 60,     // a write-up stays on the needs pricing list this long
+  PENDING_DAYS: 7,      // the needs pricing list covers estimates from this many days back
+  PENDING_KEEP_DAYS: 60, // what a tech said for a write-up (hours, parts) is kept this long, so an older one can still be priced if the window is widened
   ALERT_TO: 'Info@GoldenRulePH.com',   // who is emailed when a write-up needs a price (reaches all office staff). Script property PRICING_ALERT_TO overrides it; "none" turns the email off.
 };
 
@@ -966,7 +967,7 @@ function esBuild_(est) {
 /* ── needs pricing list (script properties, one small entry per estimate) ── */
 
 function esNpGet_(id) { try { return JSON.parse(props_().getProperty('NP_' + id) || 'null'); } catch (_) { return null; } }
-function esNpDrop_(id) { try { props_().deleteProperty('NP_' + id); } catch (_) {} }
+function esNpDrop_(id) { try { props_().deleteProperty('NP_' + id); } catch (_) {} esNpFresh_(); }
 function esNpPut_(entry) {
   const lean = o => ({ id: o.id, title: o.title, supply: o.supply, labor: o.labor, lp: !!o.lp, needs: o.needs,
     materials: o.materials.map(m => ({ said: m.said, name: m.name, qty: m.qty, uuid: m.uuid, book: m.book, part: m.part, uom: m.uom, price: m.price, cost: m.cost, src: m.src, nobook: !!m.nobook })) });
@@ -975,17 +976,84 @@ function esNpPut_(entry) {
   if (s.length > 8500) { entry.options.forEach(o => o.materials.forEach(m => { m.said = ''; m.book = m.book.slice(0, 30); })); s = JSON.stringify(entry); }
   if (s.length > 8500) { entry.note = ''; entry.options.forEach(o => { o.materials = o.materials.slice(0, 12); }); s = JSON.stringify(entry); }
   props_().setProperty('NP_' + entry.id, s);
+  esNpFresh_();
 }
-/** Every estimate still waiting on a price, newest first. Entries older than ES.PENDING_DAYS are dropped. */
+/**
+ * Estimates someone tapped "Disregard" on: { estimateId: when }. They stay off the needs pricing list (nothing changes
+ * in HCP). Forgotten after 30 days, long after the estimate has aged off the list anyway.
+ */
+function esSkipGet_() {
+  let m = {}; try { m = JSON.parse(props_().getProperty('NP_SKIP') || '{}') || {}; } catch (_) { m = {}; }
+  const cutoff = Date.now() - 30 * 86400000;
+  Object.keys(m).forEach(k => { if (!(m[k] > cutoff)) delete m[k]; });
+  return m;
+}
+function esSkipAdd_(id) {
+  const m = esSkipGet_(); m[id] = Date.now();
+  const keys = Object.keys(m).sort((a, b) => m[b] - m[a]).slice(0, 150), lean = {};
+  keys.forEach(k => { lean[k] = m[k]; });
+  try { props_().setProperty('NP_SKIP', JSON.stringify(lean)); } catch (e) { console.warn('skip list not saved: ' + e.message); }
+}
+function esNpFresh_() { try { CacheService.getScriptCache().remove('es_np_scan'); } catch (_) {} }
+
+/**
+ * Every estimate HCP has from the last ES.PENDING_DAYS days with no price on it: not one option has an amount (that
+ * includes an estimate started in HCP whose "Option #1" is still empty). Canceled and finished ones are left out.
+ * Read from HCP at most every 3 minutes; a save or a Disregard from this page refreshes it straight away.
+ */
+function esUnpricedScan_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('es_np_scan');
+  if (hit) { try { return JSON.parse(hit); } catch (_) {} }
+  const cutoff = Date.now() - ES.PENDING_DAYS * 86400000, out = [];
+  let more = true;
+  for (let page = 1; page <= 4 && more; page++) {
+    const r = hcp_('get', `/estimates?page=${page}&page_size=100&sort_by=created_at&sort_direction=desc`);
+    const list = r.estimates || [];
+    for (const e of list) {
+      const at = e.created_at ? new Date(e.created_at).getTime() : 0;
+      if (!(at > cutoff)) { more = false; break; }                     // newest first: everything after this is older
+      if (/cancel|complete/i.test(String(e.work_status || ''))) continue;
+      const opts = (e.options || []).filter(o => !/cancel|delete|complete|created job/i.test(String(o.status || '')));
+      if ((e.options || []).length && !opts.length) continue;
+      if (opts.some(o => Number(o.total_amount) > 0)) continue;       // something on it has a price
+      if (opts.some(o => /approved|declined/i.test(String(o.approval_status || '')))) continue;
+      const c = e.customer || {};
+      out.push({ id: e.id, number: String(e.estimate_number || ''), customer: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || '', address: esAddrText_(e.address || {}), at: at,
+                 options: opts.slice(0, 6).map(o => ({ id: o.id, name: String(o.name || '').slice(0, 120) })) });
+    }
+    if (!list.length || page >= (r.total_pages || 0)) more = false;
+  }
+  try { cache.put('es_np_scan', JSON.stringify(out), 180); } catch (_) {}
+  return out;
+}
+
+/**
+ * The needs pricing list, newest first: every estimate from the last ES.PENDING_DAYS days with no price on it (read
+ * from HCP, whoever made it), plus write-ups saved from this page that are still missing part of their price. A
+ * write-up from this page carries what the tech said (src "tool": it can be priced right here); one made in HCP is
+ * src "hcp". Anything a person tapped Disregard on is left off.
+ */
 function esPending_() {
-  const all = props_().getProperties(), out = [], tz = esTz_(), cutoff = Date.now() - ES.PENDING_DAYS * 86400000;
+  const all = props_().getProperties(), out = [], tz = esTz_(), now = Date.now();
+  const cutoff = now - ES.PENDING_DAYS * 86400000, keep = now - ES.PENDING_KEEP_DAYS * 86400000;
+  const skip = esSkipGet_(), seen = {};
+  const when = at => Utilities.formatDate(new Date(at), tz, 'EEE MMM d, h:mm a');
   Object.keys(all).forEach(k => {
-    if (k.indexOf('NP_') !== 0) return;
+    if (k.indexOf('NP_') !== 0 || k === 'NP_SKIP') return;
     let e; try { e = JSON.parse(all[k]); } catch (_) { e = null; }
-    if (!e || !e.id || !(e.at > cutoff)) { try { props_().deleteProperty(k); } catch (_) {} return; }
-    out.push({ id: e.id, number: e.number || '', customer: e.customer || '', address: e.address || '', by: e.by || '', at: e.at,
-               when: Utilities.formatDate(new Date(e.at), tz, 'EEE MMM d, h:mm a'),
+    if (!e || !e.id || !(e.at > keep)) { try { props_().deleteProperty(k); } catch (_) {} return; }
+    seen[e.id] = true;                                               // ours: the saved copy says what is missing, even when it is too old to list
+    if (!(e.at > cutoff) || skip[e.id]) return;
+    out.push({ id: e.id, number: e.number || '', customer: e.customer || '', address: e.address || '', by: e.by || '', at: e.at, when: when(e.at), src: 'tool',
                options: (e.options || []).map(o => ({ id: o.id, name: esFullTitle_(o.title, o.supply), needs: o.needs || [] })) });
+  });
+  let scan = [];
+  try { scan = esUnpricedScan_(); } catch (err) { console.warn('needs pricing: HCP list not read: ' + err.message); }
+  scan.forEach(e => {
+    if (seen[e.id] || skip[e.id]) return;
+    out.push({ id: e.id, number: e.number, customer: e.customer, address: e.address, by: '', at: e.at, when: when(e.at), src: 'hcp',
+               options: e.options.length ? e.options.map(o => ({ id: o.id, name: o.name, needs: ['no price'] })) : [{ id: '', name: 'No options yet', needs: ['no price'] }] });
   });
   return out.sort((a, b) => b.at - a.at);
 }
@@ -1018,6 +1086,7 @@ function esAlert_(entry, who, note) {
 
 /** After options are saved in HCP: a private note on each, and the needs pricing list + office email when something has no price. */
 function esAfterSave_(estimateId, number, saved, built, customer, address, who, privateNote) {
+  esNpFresh_();                                                      // this estimate just changed: read the list from HCP again next time
   const waiting = [];
   const used = {};
   built.opts.forEach((o, i) => {
@@ -1431,9 +1500,11 @@ function esPriceIt_(p, who) {
 /** Takes an estimate off the needs pricing list without changing anything in HCP (it was priced there, or dropped). */
 function esDismiss_(estimateId, who) {
   const id = String(estimateId || '').trim();
-  if (!esNpGet_(id)) return { ok: true, pending: esPending_() };
-  esNpDrop_(id);
-  console.log(`needs pricing: ${id} taken off the list by ${who}`);
+  if (!/^[\w-]{3,80}$/.test(id)) throw new Error('Which estimate?');
+  if (esNpGet_(id)) esNpDrop_(id);
+  esSkipAdd_(id);                                                    // remembered, so the HCP read doesn't put it straight back
+  esNpFresh_();
+  console.log(`needs pricing: ${id} disregarded by ${who}`);
   return { ok: true, pending: esPending_() };
 }
 
