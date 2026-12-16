@@ -489,6 +489,7 @@ function esParse_(text, mode, estimateNumber, photos) {
   });
   // Every material is costed from the Weinstein order history where the part is in it; the rest keep a rough market number.
   esWsMatch_(options.reduce((all, o) => all.concat(o.materials), []));
+  options.forEach(o => { o.materials = esOnce_(o.materials); });
   options.forEach(o => { o.materials.forEach(mt => { delete mt.est; }); o.calc = esCalc_(o, rates); });
 
   const est = {
@@ -523,6 +524,39 @@ function esParse_(text, mode, estimateNumber, photos) {
   const out2 = { fields: cust, estimate: est, matches: esFind_(cust, text) };
   if (num) out2.estimate_miss = num;
   return out2;
+}
+
+/**
+ * A fixture is costed once. The model sometimes lists the fixture the tech named and then the same thing again from the
+ * "what we buy" list (first live runs, Dec 15: two toilets on a one toilet job). After the parts are matched:
+ *   - the same Weinstein part twice: one line. A fixture ($50 and up) keeps the larger count; small parts add up.
+ *   - two different fixtures of one kind (toilet, water heater, disposal, faucet, sump pump), one the tech named and one
+ *     they didn't, one of each: the one they named stays.
+ */
+const ES_ONE_KIND_ = [/\btoilet\b|\btlt\b/, /water heater|wtr htr/, /dispos/, /\bfaucet\b|\bfct\b/, /sump|effluent/];
+function esOnce_(materials) {
+  const list = (materials || []).slice(), seen = {};
+  let out = [];
+  list.forEach(m => {
+    const first = m.pn && m.src === 'ws' ? seen[m.pn] : null;
+    if (!first) { if (m.pn && m.src === 'ws') seen[m.pn] = m; out.push(m); return; }
+    first.qty = m.cost >= 5000 ? Math.max(first.qty, m.qty) : Math.round((first.qty + m.qty) * 100) / 100;
+    if (!first.said) first.said = m.said;
+  });
+  const kindOf = m => {
+    if (m.allowance || !(m.cost >= 5000)) return -1;
+    const words = esWsNorm_(m.book || m.name).split(' ');
+    if (words.some(w => ES_WS_PIECE_[w]) && !/tank water heater/i.test(m.book || m.name)) return -1;          // a tank, bowl or seat is a piece, not a second fixture
+    const text = ' ' + words.join(' ') + ' ';
+    for (let k = 0; k < ES_ONE_KIND_.length; k++) if (ES_ONE_KIND_[k].test(text)) return k;
+    return -1;
+  };
+  ES_ONE_KIND_.forEach((_, k) => {
+    const same = out.filter(m => kindOf(m) === k);
+    const named = same.filter(m => m.said), extra = same.filter(m => !m.said && m.qty === 1);
+    if (named.length === 1 && named[0].qty === 1 && extra.length && named.length + extra.length === same.length) out = out.filter(m => extra.indexOf(m) === -1);
+  });
+  return out;
 }
 
 /** Tasks made to add up to a stated total of tech hours: each scaled, to the quarter hour, the largest taking up the rounding. k is the scale used. */
