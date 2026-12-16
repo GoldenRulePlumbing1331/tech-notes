@@ -375,6 +375,7 @@ const ES_EST_RULES_ = [
   '- "said": the technician\'s own words when they named that material, otherwise "".',
   '- Small consumables (solder, flux, glue, primer, tape, sandcloth, screws) are ONE entry: { "name": "Consumables and small fittings", "qty": 1, "est_cost": 25, "allowance": true } with your dollar figure for the lot. A dollar allowance the technician gives for material ("about $75 in material, our cost") is the same kind of entry with their number, named "Material allowance".',
   '- Coil and roll products (Type K soft copper, CSST gas pipe) are billed by the whole roll: qty is the full roll length even when the job uses less.',
+  '- One entry per thing. A fixture or piece of equipment is listed ONCE: never the fixture the technician named plus a second one from the WHAT WE BUY list, and never a toilet plus its own tank or bowl. When the technician named the brand or model, that is the one entry: put their words in "said".',
   '- On an HO supplied option the fixture the homeowner supplies is NOT a material; the parts we bring to install it are. A LABOR option has no materials.',
   'equipment: only when the job needs it. Excavation uses the company John Deere 26P: { "name": "Excavator (John Deere 26P)", "kind": "excavator", "days": 1 }. It digs to 8 feet 6 inches and cannot set a steel trench box: a deeper or boxed dig adds a "rental" entry (larger machine, trench box) with "est_cost" as the rental cost per day in dollars. Dump fees, a jackhammer or other outside costs are "rental" or "other" entries with their cost per day.',
   'flat_price: a dollar amount ONLY when the technician stated the price of the job ("call it 1850"). Otherwise null.',
@@ -699,6 +700,14 @@ function esWsNorm_(s) {
 function esWsIsSize_(w) { return /^\d+_\d+\/\d+$|^\d+\/\d+$/.test(w) || (/^\d+$/.test(w) && Number(w) >= 1 && Number(w) <= 8); }
 
 /** The catalog as searchable rows, worked out once per run: [row, ' words ', [size words]]. */
+/**
+ * Words that mean a piece of a fixture, not the fixture. A part with one of them only counts as a full match when that
+ * piece was named. Kept to words that are not also used to describe a whole fixture ("lever handle faucet", "with cord").
+ */
+const ES_WS_PIECE_ = {};
+['tank', 'bowl', 'seat', 'trim', 'cartridge', 'flapper', 'thermostat', 'gasket', 'pan', 'lid', 'descaler', 'anode', 'blower', 'baffle']
+  .forEach(w => { ES_WS_PIECE_[w] = true; });
+
 function esWsIndex_() {
   if (ES_WS_INDEX_) return ES_WS_INDEX_;
   ES_WS_INDEX_ = esWsRows_().map(r => {
@@ -736,7 +745,9 @@ function esWsSearch_(q, limit) {
     if (score < 0.5) return;
     // a size named has to be the part's own size, not only what it reduces to: a 1/2 reducer is not a 3/4 x 1/2 one
     const lead = !sizes.length || sizes.some(s => x.heads.indexOf(s) !== -1) || !sizes.some(s => x.tails.indexOf(s) !== -1);
-    out.push({ x: x, score: score, strong: score === 1 && lead, rank: (score === 1 ? 100 : score * 50) + (lead ? 10 : 0) });
+    // a piece of the thing is not the thing: "toilet" is not a toilet tank, a bowl or a seat unless that piece was named
+    const piece = x.words.some(k => ES_WS_PIECE_[k] && !plain.some(w => w === k || w + 's' === k || (ES_WS_SYN_[w] || []).indexOf(k) !== -1));
+    out.push({ x: x, score: score, strong: score === 1 && lead && !piece, rank: (score === 1 ? 100 : score * 50) + (lead ? 10 : 0) - (piece ? 15 : 0) });
   });
   out.sort((a, b) => b.rank - a.rank || b.x.r[4] - a.x.r[4] || a.x.r[1].length - b.x.r[1].length);
   return out.slice(0, limit || ES_WS_.CANDIDATES).map(o => Object.assign(esWsObj_(o.x.r), { strong: o.strong, score: Math.round(o.score * 100) / 100 }));
@@ -760,6 +771,7 @@ const ES_WS_AI_PROMPT_ = [
   'Reply with ONLY a JSON array and nothing else: [{"k": <item number>, "pn": "<product number of the best candidate, or an empty string when none fits>"}]',
   'Rules:',
   '- Pick a candidate only when it is the same kind of part, the same size, and would do the job the item names. Otherwise give an empty string.',
+  '- A piece is never the whole fixture. For a toilet, faucet, water heater, disposal or valve do not pick a tank, bowl, seat, trim, cartridge, handle, pan or repair part unless the item names that piece. If only pieces are listed, give an empty string.',
   '- When more than one candidate fits, pick the one ordered the most times: that is the part the company stocks and installs.',
   '- Trade shorthand: "stop" or "angle stop" = fixture shutoff valve; "supply" = braided connector; "ell" or "90" = elbow; "hose bib", "sillcock", "spigot" = wall faucet or boiler drain; "sump pump" = submersible effluent pump; "shower valve" = rough in valve; PXP = press x press; MPT/FPT = male/female thread.',
   '- Never guess. An empty string is the right answer when nothing fits: the estimate then carries a rough market cost instead of a wrong part.',
