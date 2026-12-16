@@ -611,6 +611,10 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   reply = JSON.stringify(POOL);
   const po = t.esParse_("new gas line from meter to pool heater", "new").estimate.options[0];
   ok("pool heater run: one visit, a crew day of 16 tech hours, no $0 equipment line, the coil costed once", po.labor.visits === 1 && po.calc.th === 16 && po.equipment.length === 0 && po.materials[0].qty === 1 && po.materials[0].cost === 50000 && po.materials[1].pn === "100026" && /Built up task by task/.test(po.labor.basis), { labor: po.labor, eq: po.equipment, m: po.materials });
+  const DIG = JSON.parse(JSON.stringify(POOL)); DIG.options[0].equipment = [{ name: "Excavator (John Deere 26P)", kind: "excavator", days: 1 }]; DIG.options[0].swing = ["Hand dig assumed, no excavator"];
+  reply = JSON.stringify(DIG);
+  ok("a job the model calls a hand dig carries no excavator, unless the tech asked for the machine", t.esParse_("new gas line from meter to pool heater", "new").estimate.options[0].equipment.length === 0 && t.esParse_("new gas line to pool heater, bring the excavator", "new").estimate.options[0].equipment.length === 1);
+  reply = JSON.stringify(POOL);
   ok("flat rate book: a gas line is not offered gas water heaters", po.services.length === 0, po.services);
   const sys = aiCalls[aiCalls.length - 1] && aiCalls.filter(c => /ESTIMATING/.test(c.system)).pop().system;
   ok("the model is told: one visit, real task times, exactly the parts the tech listed, a number for every part, hand dig for a short shallow trench", /A job that fits in a day is ONE visit/.test(sys) && /Never stretch a task to fill the day/.test(sys) && /the materials are exactly their list/.test(sys) && /ALWAYS give it, for every material/.test(sys) && /dug by hand: no equipment entry/.test(sys) && /"visits_said": false, "day_rate": false/.test(sys));

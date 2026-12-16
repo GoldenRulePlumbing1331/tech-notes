@@ -497,6 +497,8 @@ function esParse_(text, mode, estimateNumber, photos) {
     w.equipment = esEquipIn_((Array.isArray(o.equipment) ? o.equipment : []).map(e => Object.assign({}, e, { cost: Math.round(Number(e && e.est_cost) * 100) })), rates).filter(e => e.sell > 0);
     w.bid = o.commercial_bid === true;
     w.open_items = esList_(o.open_items, 6); w.swing = esList_(o.swing, 8); w.code = esList_(o.code, 6);
+    // A hand dig takes no excavator: the model has put the machine on a job it also called a hand dig (Dec 16 2026). The machine stays when the tech asked for it.
+    if (!/excavat|mini[\s-]?ex\b|back[\s-]?hoe|track[\s-]?hoe|machine|john deere|26p/i.test(text) && w.swing.concat(w.labor.tasks.map(t => t.task)).some(t => /hand[\s-]*d[iu]g/i.test(t))) w.equipment = w.equipment.filter(e => e.kind !== 'excavator');
     const service = String(o.service || o.search || '').trim().slice(0, 80);
     w.services = service ? esPriceSearch_(service).filter(c => c.strong) : [];          // flat rate book: offered, never applied by itself, and only items every word of the job matches (a gas line is not a gas water heater)
     return w;
