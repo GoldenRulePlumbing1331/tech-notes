@@ -443,7 +443,7 @@
   <div id="scroller"><div id="grid"></div><div id="tl" class="hidden"></div></div>
   <div id="list" class="hidden"></div>
   <div id="mapv" class="hidden"><div id="map"></div><div id="mapSide"></div></div>
-  <footer id="foot"><a href="dispatch.html">Move a job by voice →</a> · <a href="#" id="forget">Change code</a></footer>
+  <footer id="foot"><!-- Dispatch links hidden for now (Dec 2026): <a href="dispatch.html">Move a job by voice →</a> · --><a href="#" id="forget">Change code</a></footer>
 </div>
 
 <div id="ddShade" class="hidden"></div>
@@ -2196,7 +2196,9 @@
     if (it.url) { var o = link(it.url, "Open in HCP", true); o.className = "btn"; acts.appendChild(o); }
     var canAssign = pick && it.kind === "job" && it.job_id && S.canDispatch !== false && S.data;
     if (canAssign) { var as = el("button", "btn pri full", "Assign to " + pick.name); as.id = "assignPick"; as.onclick = function () { closeSheet(); reassign(it, { id: UN }, pick, false, "Assigned from the Board's Unassigned list"); }; acts.appendChild(as); }
-    if (it.kind === "job" && it.number) { var mv = link("dispatch.html?job=" + encodeURIComponent(it.number), "Move / reassign"); mv.className = "btn" + (canAssign ? "" : " pri"); acts.appendChild(mv); }
+    // Dispatch links hidden for now (Dec 2026) — set SHOW_DISPATCH to true to bring "Move / reassign" back.
+    var SHOW_DISPATCH = false;
+    if (SHOW_DISPATCH && it.kind === "job" && it.number) { var mv = link("dispatch.html?job=" + encodeURIComponent(it.number), "Move / reassign"); mv.className = "btn" + (canAssign ? "" : " pri"); acts.appendChild(mv); }
     // Customer History: looks the customer up by phone (else name, else address); "pick" settles it when a phone is shared by several accounts.
     var hq = String(it.phone || "").replace(/\D/g, ""); if (hq.length < 7) hq = it.full_name || it.company || it.address || "";
     if (it.kind !== "event" && hq) { var hl = link("history.html?q=" + encodeURIComponent(hq) + "&pick=" + encodeURIComponent(it.customer || ""), "Customer history"); hl.className = "btn full"; acts.appendChild(hl); }
