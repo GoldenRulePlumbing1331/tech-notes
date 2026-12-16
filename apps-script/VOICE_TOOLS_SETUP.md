@@ -722,6 +722,39 @@ new `weinstein_costs.gs` over the old one, deploy a new version. Nothing else ch
   the model's judgment from the description. Hours a tech states always stand. All of it is editable on the page, and
   the flat rate book's price for the job is shown next to the build up when there is one.
 
+**Dec 16, 2026: TJ's pool heater gas line run** (a full parts list, 2 techs; his hand estimate was $3,475)
+
+What his run showed and what changed. `testParse4` (the prompt as he typed it) and `testParse5` (the same plus "2 guys, 1
+full day") rerun it against the real model from the editor.
+
+- Hours looked inflated ("install gas valves and heater connection piping, 3 hours"). The model was stretching tasks
+  to fill a crew day. Now every task carries its real time, built from the typical times in `ES_UNIT_TIMES_` (starting
+  numbers, TJ to correct) or the company averages. `esLaborPlan_` then turns that into what is billed, and the page and
+  the breakdown say which rule was used:
+  - hours or days said on site stand. Tasks that come to less keep their time and the difference is its own line
+    ("Rest of the day, as said on site"); tasks that come to more are scaled down. "2 guys, 1 day" is 16 tech hours with
+    the drive inside the day.
+  - a job the model marks `day_rate` (multi tech excavation or rough in) over a quarter of a crew day is billed by the
+    half crew day, with the round up as its own line.
+  - anything else is the tasks plus travel.
+- Two visits on a one day job. Visits are 1 unless the tech says otherwise (`visits_said`).
+- An excavator on a 20 foot hand dig. The excavator goes on when the tech asks for it or the dig is more than a hand
+  dig (over 30 feet, deeper than 2 feet, a water or sewer service). A job the model itself calls a hand dig never
+  carries one. A $0 "hand tools" equipment line is dropped.
+- Parts with no cost. Every part not in the Weinstein history gets a rough market number: the model must give one, and
+  `esRoughAi_` asks for any it left out. It is the model's general knowledge of supply house prices, not a live web
+  lookup, and it is always labeled rough market.
+- Wrong parts. `esWsSearch_` now holds four lines: a fitting asked for by kind (tee, elbow, coupling, adapter, nipple,
+  cap, plug, bushing, union, strap) only matches that kind; a material named (galvanized, black, brass, copper, PVC,
+  CPVC, PEX, stainless) never matches a part that names only another; "gas" only matches a part listed for gas, and a
+  valve only matches a valve; TracPipe by any name ("trac", "CSST", "CounterStrike") only matches OmegaFlex parts.
+- 25 ft of TracPipe priced at the coil price × 25. Pipe sold by the coil and priced each is costed by the whole coil
+  (`esWsCoil_` reads the feet from "size X length"): the cheapest coil length that covers the run.
+- The flat rate book offered gas water heaters for a gas line. Only items every word of the job matches are offered.
+- The page: a material is one row (part, quantity, cost each) with its source and total under it, about a third of the
+  height; equipment the same; open items, swing and code fold into one line; Copy buttons on the description, the line
+  items and the private notes.
+
 **Live on Dec 15, 2026** (HCP Estimate script version 19, page merged to main)
 
 - The page went live with saving to HCP off. `weinstein_costs.gs` is a second file in the HCP Estimate project and is
