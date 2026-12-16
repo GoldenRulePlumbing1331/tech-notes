@@ -614,13 +614,32 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   reply = JSON.stringify(POOL);
   const po = t.esParse_("new gas line from meter to pool heater", "new").estimate.options[0];
   ok("pool heater run: one visit, a crew day of 16 tech hours, no $0 equipment line, the coil costed once", po.labor.visits === 1 && po.calc.th === 16 && po.equipment.length === 0 && po.materials[0].qty === 1 && po.materials[0].cost === 50000 && po.materials[1].pn === "100026" && /Built up task by task/.test(po.labor.basis), { labor: po.labor, eq: po.equipment, m: po.materials });
-  const DIG = JSON.parse(JSON.stringify(POOL)); DIG.options[0].equipment = [{ name: "Excavator (John Deere 26P)", kind: "excavator", days: 1 }]; DIG.options[0].swing = ["Hand dig assumed, no excavator"];
+  // TJ, Dec 16 (afternoon): a two tech dig is a full crew day, and every dig takes the excavator unless the tech says hand dig.
+  const DIG = JSON.parse(JSON.stringify(POOL)); DIG.options[0].dig = true; DIG.options[0].day_rate = false; DIG.options[0].equipment = []; DIG.options[0].swing = ["Hand dig assumed, no excavator"];
   reply = JSON.stringify(DIG);
-  ok("a job the model calls a hand dig carries no excavator, unless the tech asked for the machine", t.esParse_("new gas line from meter to pool heater", "new").estimate.options[0].equipment.length === 0 && t.esParse_("new gas line to pool heater, bring the excavator", "new").estimate.options[0].equipment.length === 1);
+  let dg = t.esParse_("new gas line from meter to pool heater, will need to go underground", "new").estimate.options[0];
+  ok("dig: a two tech dig is billed as a full crew day, with the round up as its own line", dg.calc.th === 16 && dg.labor.visits === 1 && dg.labor.tasks.some(x => x.fill && /Rounded up to 1 crew day \(a two tech dig is a full day\)/.test(x.task)) && /A dig with 2 techs is billed by the full crew day/.test(dg.labor.basis), dg.labor);
+  ok("dig: the excavator goes on by itself for the day, whatever the model assumed, and the swing items say how to take it off", dg.equipment.length === 1 && dg.equipment[0].kind === "excavator" && dg.equipment[0].days === 1 && dg.equipment[0].sell === 100000 && dg.equipment[0].cost === 70000 && !dg.swing.some(x => /Hand dig assumed/.test(x)) && dg.swing.some(x => /Excavator included/.test(x)), { eq: dg.equipment, swing: dg.swing });
+  ["we will hand dig the trench", "dig it by hand", "trench dug by hand", "hand-dug, no excavator"].forEach(said => {
+    const h = t.esParse_("new gas line to the pool heater underground, " + said, "new").estimate.options[0];
+    ok("dig: '" + said + "' takes the excavator off, and it is still a full day for two", h.equipment.length === 0 && h.calc.th === 16 && h.swing.some(x => /Hand dig assumed/.test(x)), { eq: h.equipment, th: h.calc.th, swing: h.swing });
+  });
+  const ONE = JSON.parse(JSON.stringify(DIG)); ONE.options[0].crew = 1;
+  reply = JSON.stringify(ONE);
+  dg = t.esParse_("dig up and repair the yard hydrant line", "new").estimate.options[0];
+  ok("dig: one tech digging is billed by the hour, and still takes the machine", dg.calc.th === 7.75 && dg.equipment.length === 1 && !dg.labor.tasks.some(x => x.fill), { th: dg.calc.th, eq: dg.equipment });
+  const NODIG = JSON.parse(JSON.stringify(POOL)); NODIG.options[0].day_rate = false; NODIG.options[0].equipment = [];
+  reply = JSON.stringify(NODIG);
+  dg = t.esParse_("replace the trench drain in the garage, 2 techs", "new").estimate.options[0];
+  ok("dig: a job with no digging gets neither (a trench drain is a floor drain)", dg.equipment.length === 0 && dg.calc.th === 8.25, { th: dg.calc.th, eq: dg.equipment });
+  const BIG = JSON.parse(JSON.stringify(DIG)); BIG.options[0].labor = T3.concat([{ task: "Lay 80 feet of water service", hours: 12 }]);
+  reply = JSON.stringify(BIG);
+  dg = t.esParse_("excavate and replace the water service", "new").estimate.options[0];
+  ok("dig: a dig that runs past a day is two crew days, two visits and two excavator days", dg.calc.th === 32 && dg.labor.visits === 2 && dg.equipment[0].days === 2, { th: dg.calc.th, v: dg.labor.visits, eq: dg.equipment });
   reply = JSON.stringify(POOL);
   ok("flat rate book: a gas line is not offered gas water heaters", po.services.length === 0, po.services);
   const sys = aiCalls[aiCalls.length - 1] && aiCalls.filter(c => /ESTIMATING/.test(c.system)).pop().system;
-  ok("the model is told: one visit, real task times, exactly the parts the tech listed, a number for every part, hand dig for a short shallow trench", /A job that fits in a day is ONE visit/.test(sys) && /Never stretch a task to fill the day/.test(sys) && /the materials are exactly their list/.test(sys) && /ALWAYS give it, for every material/.test(sys) && /dug by hand: no equipment entry/.test(sys) && /"visits_said": false, "day_rate": false/.test(sys));
+  ok("the model is told: one visit, real task times, exactly the parts the tech listed, a number for every part, hand dig for a short shallow trench", /A job that fits in a day is ONE visit/.test(sys) && /Never stretch a task to fill the day/.test(sys) && /the materials are exactly their list/.test(sys) && /ALWAYS give it, for every material/.test(sys) && /every dig is a machine dig unless the technician says hand dig/.test(sys) && /"visits_said": false, "day_rate": false, "dig": false, "hand_dig": false/.test(sys));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

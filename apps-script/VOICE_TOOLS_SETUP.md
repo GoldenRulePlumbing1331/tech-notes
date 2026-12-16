@@ -734,13 +734,17 @@ full day") rerun it against the real model from the editor.
   - hours or days said on site stand. Tasks that come to less keep their time and the difference is its own line
     ("Rest of the day, as said on site"); tasks that come to more are scaled down. "2 guys, 1 day" is 16 tech hours with
     the drive inside the day.
-  - a job the model marks `day_rate` (multi tech excavation or rough in) over a quarter of a crew day is billed by the
-    half crew day, with the round up as its own line.
+  - a dig with two or more techs is billed by the full crew day (see Digging below).
+  - a job the model marks `day_rate` (multi tech rough in) over a quarter of a crew day is billed by the half crew
+    day, with the round up as its own line.
   - anything else is the tasks plus travel.
 - Two visits on a one day job. Visits are 1 unless the tech says otherwise (`visits_said`).
-- An excavator on a 20 foot hand dig. The excavator goes on when the tech asks for it or the dig is more than a hand
-  dig (over 30 feet, deeper than 2 feet, a water or sewer service). A job the model itself calls a hand dig never
-  carries one. A $0 "hand tools" equipment line is dropped.
+- Digging (TJ's rules, Dec 16 afternoon). Any job with digging ("dig" from the model, or the words dig, trench or
+  excavate in what was said) takes the company excavator for the days the crew is there, unless the tech says in words
+  that it is a hand dig ("hand dig", "dig it by hand", "no excavator"). The model no longer decides that. A dig with two
+  or more techs is billed by the FULL crew day, with the round up as its own line; one tech digging is billed by the
+  hour. A $0 "hand tools" equipment line is dropped. With these rules the pool heater prompt comes to about $4,625
+  against the $3,475 hand estimate: the difference is the $1,000 excavator day.
 - Parts with no cost. Every part not in the Weinstein history gets a rough market number: the model must give one, and
   `esRoughAi_` asks for any it left out. It is the model's general knowledge of supply house prices, not a live web
   lookup, and it is always labeled rough market.

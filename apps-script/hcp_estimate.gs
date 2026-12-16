@@ -369,7 +369,8 @@ const ES_UNIT_TIMES_ = [
   'the final piping at an appliance with its valve and sediment trap 0.75',
   'pressure testing a new gas line 0.5',
   'purging and lighting the appliance 0.5',
-  'hand digging a shallow trench (to 18 inches) in lawn 1 per 10 feet',
+  'digging a trench with the excavator, crew of 2, 1 per 10 feet, plus 1 to unload and load the machine',
+  'hand digging a shallow trench (to 18 inches) in lawn, only when the technician says it is a hand dig, 1 per 10 feet',
   'laying pipe, tubing or a sleeve in an open trench 0.25 per 10 feet',
   'backfilling a hand dug trench 0.5 per 10 feet',
   'drilling through a foundation wall 1',
@@ -403,7 +404,8 @@ const ES_EST_RULES_ = [
   '- Coil and roll products (Type K soft copper, CSST gas pipe) are billed by the whole roll: qty is the full roll length in feet even when the job uses less (a 20 foot run off a 25 foot roll is 25).',
   '- One entry per thing. A fixture or piece of equipment is listed ONCE: never the fixture the technician named plus a second one from the WHAT WE BUY list, and never a toilet plus its own tank or bowl. When the technician named the brand or model, that is the one entry: put their words in "said".',
   '- On an HO supplied option the fixture the homeowner supplies is NOT a material; the parts we bring to install it are. A LABOR option has no materials.',
-  'equipment: only when the job needs a machine or an outside cost. Hand tools, a hand dig and a trencher we own are never equipment entries. The excavator goes on when the technician says to bring it, or the dig is more than a hand dig: a trench longer than 30 feet or deeper than 2 feet, a water or sewer service, a main. A short shallow trench (a gas line or a sleeve under 30 feet, about 18 inches deep) is dug by hand: no equipment entry, and "Hand dig assumed, no excavator" goes in swing. Excavation uses the company John Deere 26P: { "name": "Excavator (John Deere 26P)", "kind": "excavator", "days": 1 }. It digs to 8 feet 6 inches and cannot set a steel trench box: a deeper or boxed dig adds a "rental" entry (larger machine, trench box) with "est_cost" as the rental cost per day in dollars. Dump fees, a jackhammer or other outside costs are "rental" or "other" entries with their cost per day.',
+  'dig: set "dig" true when the job includes ANY digging, trenching or excavation (a line run underground, a buried repair, a service, a main). Set "hand_dig" true ONLY when the technician says in words that it is dug by hand. Never decide that yourself, however short or shallow the trench is: every dig is a machine dig unless the technician says hand dig. The script puts the company excavator on a dig and bills a two tech dig by the full crew day, so plan the tasks around the machine and do not add an excavator entry yourself unless the technician gives its days.',
+  'equipment: only when the job needs a machine or an outside cost. Hand tools and a trencher we own are never equipment entries. Excavation uses the company John Deere 26P: { "name": "Excavator (John Deere 26P)", "kind": "excavator", "days": 1 }. It digs to 8 feet 6 inches and cannot set a steel trench box: a deeper or boxed dig adds a "rental" entry (larger machine, trench box) with "est_cost" as the rental cost per day in dollars. Dump fees, a jackhammer or other outside costs are "rental" or "other" entries with their cost per day.',
   'flat_price: a dollar amount ONLY when the technician stated the price of the job ("call it 1850"). Otherwise null.',
   'commercial_bid: true only for a plan and spec commercial bid.',
   'service: 2 to 5 words to find the job in the flat rate price book (e.g. "water heater 50 gallon electric", "toilet installation").',
@@ -432,7 +434,7 @@ function esPrompt_(jf) {
     '  private_notes   (for the office only: things to verify, pricing doubts, access notes. Short points, ONE PER LINE, at most 4 lines, each under 15 words, no lead in and no restating the job. Example: "Confirm who supplies the hoses\\nDryer: replacing the unit or only its hose?". Never customer wording. "" if none.)',
     '  photo_details   (ONLY when photos or plans are attached: what they show that matters for the job, INCLUDING anything the technician did not mention: brand, model number, serial number, size or capacity, fuel, manufacture date, pipe material, extra fixtures on a plan, other trades\' lines in the way, code problems. One short line per photo that shows something. "" when there are no photos or nothing is readable.)',
     '  options: [ { "title": "", "supply": "GR"|"HO"|"LABOR", "description": "", "lines": [""], "condensed": "", "conditions": "",',
-    '               "crew": 1, "visits": 1, "visits_said": false, "day_rate": false, "labor": [ { "task": "", "hours": 0 } ], "hours_said": false, "said_hours": 0, "said_days": 0, "good_hours": 0, "bad_hours": 0, "bad_reason": "",',
+    '               "crew": 1, "visits": 1, "visits_said": false, "day_rate": false, "dig": false, "hand_dig": false, "labor": [ { "task": "", "hours": 0 } ], "hours_said": false, "said_hours": 0, "said_days": 0, "good_hours": 0, "bad_hours": 0, "bad_reason": "",',
     '               "materials": [ { "name": "", "qty": 1, "unit": "ea", "est_cost": 0, "said": "", "allowance": false } ],',
     '               "equipment": [ { "name": "", "kind": "excavator"|"rental"|"other", "days": 1, "est_cost": 0 } ],',
     '               "flat_price": null, "commercial_bid": false, "service": "", "open_items": [""], "swing": [""], "code": [""], "addons": [""] } ]',
@@ -490,15 +492,20 @@ function esParse_(text, mode, estimateNumber, photos) {
     const oldHours = Number(o.hours) > 0 ? [{ task: 'Labor', hours: Number(o.hours) * (Math.round(Number(o.techs)) >= 1 ? Math.round(Number(o.techs)) : 1) }] : [];
     const flat = Math.round(Number(String(o.flat_price == null ? '' : o.flat_price).replace(/[^0-9.]/g, '')) * 100);
     // One visit unless the technician said otherwise (TJ, Dec 16 2026): the model used to add return trips on its own.
+    // A dig (TJ, Dec 16 2026): any digging the tech did not call a hand dig is a machine dig, and a two tech dig is billed by the full crew day.
+    const dig = o.dig === true || /\b(?:excavat\w*|trench(?!\s+drain)\w*|dig|digging|dug)\b/i.test(text);          // (a trench drain is a floor drain, not a dig)
+    const handDig = dig && /\bhand[\s-]*(?:dig|dug|digging|trench\w*|excavat\w*)\b|\b(?:dig|dug|digging|trench\w*|excavat\w*)\b[^.\n]{0,24}\bby hand\b|\bno (?:excavator|machine)\b/i.test(text);
     const plan = esLaborPlan_({ tasks: tasks, crew: o.crew || o.techs, visits: o.visits_said === true ? o.visits : 1, said: o.hours_said === true, said_hours: o.said_hours, said_days: o.said_days,
-                                day_rate: o.day_rate === true, good: o.good_hours, bad: o.bad_hours }, rates);
+                                day_rate: o.day_rate === true, dig: dig, good: o.good_hours, bad: o.bad_hours }, rates);
     w.labor = esLaborIn_({ mode: flat > 0 ? 'flat' : 'hours', flat: flat, tasks: plan.tasks.length ? plan.tasks : oldHours, techs: plan.crew, visits: plan.visits,
                            good: plan.good, bad: plan.bad, why: o.bad_reason, said: o.hours_said === true || (!tasks.length && oldHours.length > 0), basis: plan.basis });
     w.equipment = esEquipIn_((Array.isArray(o.equipment) ? o.equipment : []).map(e => Object.assign({}, e, { cost: Math.round(Number(e && e.est_cost) * 100) })), rates).filter(e => e.sell > 0);
     w.bid = o.commercial_bid === true;
     w.open_items = esList_(o.open_items, 6); w.swing = esList_(o.swing, 8); w.code = esList_(o.code, 6);
-    // A hand dig takes no excavator: the model has put the machine on a job it also called a hand dig (Dec 16 2026). The machine stays when the tech asked for it.
-    if (!/excavat|mini[\s-]?ex\b|back[\s-]?hoe|track[\s-]?hoe|machine|john deere|26p/i.test(text) && w.swing.concat(w.labor.tasks.map(t => t.task)).some(t => /hand[\s-]*d[iu]g/i.test(t))) w.equipment = w.equipment.filter(e => e.kind !== 'excavator');
+    // The machine: on every dig that was not called a hand dig, for the days the crew is there; never on a hand dig.
+    if (handDig) w.equipment = w.equipment.filter(e => e.kind !== 'excavator');
+    else if (dig && flat <= 0 && !w.equipment.some(e => e.kind === 'excavator')) w.equipment = esEquipIn_([{ kind: 'excavator', days: Math.max(1, plan.days || 1) }], rates).concat(w.equipment);
+    if (dig) w.swing = w.swing.filter(t => !/hand[\s-]*d[iu]g|no excavator/i.test(t) || handDig).concat(handDig ? [] : ['Excavator included: say "hand dig" if the machine is not going']).slice(0, 8);
     const service = String(o.service || o.search || '').trim().slice(0, 80);
     w.services = service ? esPriceSearch_(service).filter(c => c.strong) : [];          // flat rate book: offered, never applied by itself, and only items every word of the job matches (a gas line is not a gas water heater)
     return w;
@@ -600,12 +607,12 @@ function esLaborPlan_(p, rates) {
   const visitsN = Math.round(Number(p.visits));
   let visits = visitsN >= 1 && visitsN <= 60 ? visitsN : 1;
   let tasks = (Array.isArray(p.tasks) ? p.tasks : []).map(t => ({ task: t && t.task, hours: Number(t && t.hours) })).filter(t => t.hours > 0 && !/^(?:travel|drive|driving|windshield)\b/i.test(String(t.task || '')));
-  if (!tasks.length) return { tasks: [], crew: crew, visits: visits, good: 0, bad: 0, basis: '' };
+  if (!tasks.length) return { tasks: [], crew: crew, visits: visits, good: 0, bad: 0, basis: '', days: visits };
   const travel = () => r2((rates.travel || 0) * crew * visits), sum = () => r2(tasks.reduce((a, t) => a + t.hours, 0));
   const crewText = crew + (crew === 1 ? ' tech' : ' techs'), est = sum();
   const saidDays = p.said && Number(p.said_days) > 0 && Number(p.said_days) <= 60 ? Math.round(Number(p.said_days) * 2) / 2 : 0;
   const saidHours = p.said && Number(p.said_hours) > 0 && Number(p.said_hours) <= 2000 ? Number(p.said_hours) : 0;
-  let total = 0, basis = '', inside = false, k = 1;
+  let total = 0, basis = '', inside = false, k = 1, days = 0;
   // What was said stands. Tasks that come to less keep their real time and the rest is its own line, so no task is
   // stretched to fill the day (TJ, Dec 16 2026: "install gas valves, 3 hours" on a job said to take a day); tasks that come to more are scaled down.
   const said = (target, label) => {
@@ -613,13 +620,21 @@ function esLaborPlan_(p, rates) {
     const fit = esFitHours_(tasks, target); tasks = fit.tasks; return fit.k;
   };
   if (saidDays) {
-    visits = Math.max(visits, Math.ceil(saidDays)); total = r2(crew * day * saidDays); inside = true;
+    visits = Math.max(visits, Math.ceil(saidDays)); total = r2(crew * day * saidDays); inside = true; days = Math.ceil(saidDays);
     k = said(Math.max(0.25, r2(total - travel())), `Rest of the ${saidDays === 1 ? 'day' : 'time'}, as said on site`);
     basis = `As said on site: ${crewText} × ${esQty_(saidDays)} day${saidDays === 1 ? '' : 's'} = ${hrs(total)}, travel included. The tasks alone come to ${hrs(est)}.`;
   } else if (saidHours) {
     k = said(saidHours, 'Rest of the time said on site');
     total = r2(saidHours + travel());
     basis = `As said on site: ${hrs(saidHours)}, plus travel.${est < saidHours - 0.24 ? ' The tasks alone come to ' + hrs(est) + '.' : ''}`;
+  } else if (p.dig && crew >= 2) {
+    days = Math.max(1, Math.ceil((est + travel()) / (crew * day) - 1e-9));
+    visits = Math.max(visits, days);
+    days = Math.max(1, Math.ceil((est + travel()) / (crew * day) - 1e-9));       // a second day adds its own drive
+    total = r2(days * crew * day); inside = true;
+    const fill = r2(total - est - travel());
+    if (fill >= 0.25) tasks.push({ task: `Rounded up to ${days} crew day${days === 1 ? '' : 's'} (a two tech dig is a full day)`, hours: fill, fill: true });
+    basis = `Built up task by task: ${hrs(est)} on site. A dig with ${crewText} is billed by the full crew day: ${days} day${days === 1 ? '' : 's'}, ${hrs(total)}, travel included.`;
   } else if (p.day_rate && crew >= 2 && est + travel() > crew * day / 4) {
     const half = crew * day / 2;
     let halves = Math.ceil((est + travel()) / half - 1e-9);
@@ -638,7 +653,7 @@ function esLaborPlan_(p, rates) {
   total = r2(tasks.reduce((a, x) => a + x.hours, 0));
   // the bracket: a job billed by the day costs the day even when it goes well; a bad day is the model's own figure, carried along
   const mg = Number(p.good) > 0 ? r2(Number(p.good) * k + t) : 0, mb = Number(p.bad) > 0 ? Math.round((Number(p.bad) * k + t) * 2) / 2 : 0;
-  return { tasks: tasks, crew: crew, visits: visits, good: inside || p.said ? total : Math.min(total, mg || total), bad: Math.min(Math.max(total, mb), total * 2), basis: basis };
+  return { tasks: tasks, crew: crew, visits: visits, good: inside || p.said ? total : Math.min(total, mg || total), bad: Math.min(Math.max(total, mb), total * 2), basis: basis, days: days || visits };
 }
 
 /** Tasks made to add up to a stated total of tech hours: each scaled, to the quarter hour, the largest taking up the rounding. k is the scale used. */
