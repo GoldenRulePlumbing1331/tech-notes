@@ -362,7 +362,7 @@ const ES_EST_RULES_ = [
   'ESTIMATING. Besides the wording you are the estimator: every option carries a takeoff the office prices from. The takeoff is internal. Nothing from it (hours, costs, questions, code notes) ever goes in title, description, lines, condensed or conditions.',
   'labor: the tech hours by task, in the order the work is done. One entry per task, usually 3 to 8: { "task": "Drain and remove the existing heater", "hours": 1.5 }. "hours" is tech hours: 2 techs for 3 hours is 6.',
   '- Cover the whole billable visit: protecting the area, shutting down and draining, the work itself, a normal supply house run, filling, testing and cleanup.',
-  '- If the technician said how long the job takes, that total stands: set "hours_said" true and split their total across the tasks. Otherwise estimate it and set "hours_said" false.',
+  '- If the technician said how long the job takes, that total stands: set "hours_said" true, put their total in "said_hours" as TECH hours (2 techs for one day is 16; one tech for 3 hours is 3) and split exactly that total across the tasks. Otherwise estimate it, set "hours_said" false and "said_hours" 0.',
   '- Single tech service and finish work is figured by the hour, to the nearest half hour. Multi tech rough in and excavation are figured in whole crew days: 8 tech hours per tech per day. A tub replacement is 2 techs for a full day (16 tech hours).',
   '- Golden Rule\'s own averages for common jobs, in TECH HOURS on site from Start to Finish. Travel is not in them; protecting the area, a normal supply run, testing and cleanup ARE: toilet clog 0.5; toilet rebuild 1; shower cartridge 1; shut off valve replacement 1; hose bib replacement 1.25; kitchen sink clog 1.25; garbage disposal install 1.25; kitchen faucet install 1.5; toilet install 1.75; standard tank water heater replacement 4.5 (2 techs, a little over 2 hours each).',
   '- For a job on that list your tasks must ADD UP to its figure, within half an hour. Do not pad it: no extra time for protection, a supply run, testing or cleanup, they are already in the average. Add to it only for other work the technician named (a shut off valve replaced along with a toilet adds about half of its own figure, since the setup is shared) or for a difficulty they described. good_hours is then the figure itself and bad_hours about a third more.',
@@ -407,7 +407,7 @@ function esPrompt_(jf) {
     '  private_notes   (for the office only: things to verify, pricing doubts, access notes. Short points, ONE PER LINE, at most 4 lines, each under 15 words, no lead in and no restating the job. Example: "Confirm who supplies the hoses\\nDryer: replacing the unit or only its hose?". Never customer wording. "" if none.)',
     '  photo_details   (ONLY when photos or plans are attached: what they show that matters for the job, INCLUDING anything the technician did not mention: brand, model number, serial number, size or capacity, fuel, manufacture date, pipe material, extra fixtures on a plan, other trades\' lines in the way, code problems. One short line per photo that shows something. "" when there are no photos or nothing is readable.)',
     '  options: [ { "title": "", "supply": "GR"|"HO"|"LABOR", "description": "", "lines": [""], "condensed": "", "conditions": "",',
-    '               "crew": 1, "visits": 1, "labor": [ { "task": "", "hours": 0 } ], "hours_said": false, "good_hours": 0, "bad_hours": 0, "bad_reason": "",',
+    '               "crew": 1, "visits": 1, "labor": [ { "task": "", "hours": 0 } ], "hours_said": false, "said_hours": 0, "good_hours": 0, "bad_hours": 0, "bad_reason": "",',
     '               "materials": [ { "name": "", "qty": 1, "unit": "ea", "est_cost": 0, "said": "", "allowance": false } ],',
     '               "equipment": [ { "name": "", "kind": "excavator"|"rental"|"other", "days": 1, "est_cost": 0 } ],',
     '               "flat_price": null, "commercial_bid": false, "service": "", "open_items": [""], "swing": [""], "code": [""], "addons": [""] } ]',
@@ -461,7 +461,10 @@ function esParse_(text, mode, estimateNumber, photos) {
     w.materials = esTakeoff_(o.materials).filter(mt => !(w.supply === 'HO' && mt.name.length > 5 && w.title.toLowerCase().indexOf(mt.name.toLowerCase()) !== -1));
     if (w.supply === 'LABOR') w.materials = w.materials.filter(mt => mt.allowance);
     // the estimator's labor build up; an older reply shape ({ hours, techs }) still reads as one task
-    const tasks = Array.isArray(o.labor) ? o.labor : [];
+    let tasks = Array.isArray(o.labor) ? o.labor : [];
+    // what the technician said the job takes stands: the tasks are made to add up to it, however the model split them
+    const saidTotal = o.hours_said === true ? Number(o.said_hours) : 0, fit = saidTotal > 0 && saidTotal <= 2000 && tasks.length ? esFitHours_(tasks, saidTotal) : null;
+    if (fit) { tasks = fit.tasks; o.good_hours = saidTotal; o.bad_hours = Math.max(saidTotal, Math.round((Number(o.bad_hours) || 0) * fit.k * 2) / 2); }
     const oldHours = Number(o.hours) > 0 ? [{ task: 'Labor', hours: Number(o.hours) * (Math.round(Number(o.techs)) >= 1 ? Math.round(Number(o.techs)) : 1) }] : [];
     const flat = Math.round(Number(String(o.flat_price == null ? '' : o.flat_price).replace(/[^0-9.]/g, '')) * 100);
     w.labor = esLaborIn_({ mode: flat > 0 ? 'flat' : 'hours', flat: flat, tasks: tasks.length ? tasks : oldHours, techs: o.crew || o.techs, visits: o.visits,
@@ -519,6 +522,19 @@ function esParse_(text, mode, estimateNumber, photos) {
   const out2 = { fields: cust, estimate: est, matches: esFind_(cust, text) };
   if (num) out2.estimate_miss = num;
   return out2;
+}
+
+/** Tasks made to add up to a stated total of tech hours: each scaled, to the quarter hour, the largest taking up the rounding. k is the scale used. */
+function esFitHours_(tasks, total) {
+  const rows = (tasks || []).map(t => ({ task: t && t.task, hours: Number(t && t.hours) })).filter(t => t.hours > 0);
+  const sum = rows.reduce((a, t) => a + t.hours, 0);
+  if (!rows.length || !(sum > 0)) return { tasks: [{ task: 'Labor', hours: total }], k: 1 };
+  if (Math.abs(sum - total) < 0.01) return { tasks: rows, k: 1 };
+  const k = total / sum;
+  rows.forEach(t => { t.hours = Math.max(0.25, Math.round(t.hours * k * 4) / 4); });
+  const big = rows.reduce((a, b) => (b.hours > a.hours ? b : a));
+  big.hours = Math.round((big.hours + total - rows.reduce((a, t) => a + t.hours, 0)) * 100) / 100;
+  return big.hours > 0 ? { tasks: rows, k: k } : { tasks: [{ task: 'Labor', hours: total }], k: k };
 }
 
 /**
@@ -773,6 +789,7 @@ const ES_WS_AI_PROMPT_ = [
   'Rules:',
   '- Pick a candidate only when it is the same kind of part, the same size, and would do the job the item names. Otherwise give an empty string.',
   '- A piece is never the whole fixture. For a toilet, faucet, water heater, disposal or valve do not pick a tank, bowl, seat, trim, cartridge, handle, pan or repair part unless the item names that piece. If only pieces are listed, give an empty string.',
+  '- Pipe and tube are listed as size X length and priced by the foot (unit ft): "1X60 TYPE K SOFT COPPER TUBE" is 1 inch tube in a 60 foot coil, "3/4X10 TYPE L HARD COPPER TUBE" is 3/4 inch in 10 foot lengths. That IS the pick for that pipe in that size and type, whatever length the job needs.',
   '- When more than one candidate fits, pick the one ordered the most times: that is the part the company stocks and installs.',
   '- Trade shorthand: "stop" or "angle stop" = fixture shutoff valve; "supply" = braided connector; "ell" or "90" = elbow; "hose bib", "sillcock", "spigot" = wall faucet or boiler drain; "sump pump" = submersible effluent pump; "shower valve" = rough in valve; PXP = press x press; MPT/FPT = male/female thread.',
   '- Never guess. An empty string is the right answer when nothing fits: the estimate then carries a rough market cost instead of a wrong part.',
