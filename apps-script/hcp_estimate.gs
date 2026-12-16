@@ -812,7 +812,7 @@ function esWsNorm_(s) {
   let t = String(s || '').toLowerCase().replace(/[″"”“]/g, ' ').replace(/&/g, ' and ')
     .replace(/\b(?:1\/4|quarter)[\s-]*(?:turn|trn)\b/g, ' qtrturn ')                  // "quarter turn" is a valve type, not a size
     .replace(/\bhose[\s-]*bibb?s?\b|\bsill[\s-]*cocks?\b|\bwall faucet\b|\bspigots?\b/g, 'hosebib').replace(/\bfrost[\s-]*(?:free|proof)\b/g, 'freezeless')
-    .replace(/\btrac[\s-]*pipe\b|\btrac\b|\bcsst\b|\bflex[\s-]*gas\b|\bcounter[\s-]*strike\b/g, ' tracpipe ').replace(/\bauto[\s-]*flare\b/g, 'autoflare').replace(/\bgas(?=\d)/g, 'gas ')   // TracPipe by any of its names; GAS125PSI
+    .replace(/\btrac[\s-]*pipe\b|\btrac\b|\bcsst\b|\bflex[\s-]*gas\b|\bcounter[\s-]*strike\b/g, ' tracpipe ').replace(/\bauto[\s-]*flare\b/g, 'autoflare').replace(/\bgas(?=\d)/g, 'gas ').replace(/\bgas\s+(?:shut[\s-]*off|stop|cock)(?:\s+valve)?\b/g, 'gas ball valve')   // TracPipe by any of its names; GAS125PSI; a gas shut off is a gas ball valve
     .replace(/\bp[\s-]*trap\b/g, 'ptrap').replace(/\bs[\s-]*trap\b/g, 'strap').replace(/\bt\s*(?:&|and)\s*p\b/g, 'tandp')
     .replace(/\bsch(?:edule)?\.?\s*(40|80)\b/g, 'sch$1').replace(/\bpro[\s-]*press\b/g, 'propress').replace(/\bclean[\s-]*out\b/g, 'cleanout').replace(/\bshut[\s-]*off\b/g, 'shutoff')
     .replace(/(\d)\s*x\s*(?=[\da-z])/g, '$1 x ')                                        // 3/4X10 → 3/4 x 10
@@ -888,11 +888,12 @@ function esWsSearch_(q, limit) {
   const words = norm.split(' ').filter(w => w && !ES_WS_STOP_[w]).filter((w, i, a) => a.indexOf(w) === i);
   if (!words.length) return [];
   const sizes = words.filter(esWsIsSize_), plain = words.filter(w => sizes.indexOf(w) === -1);
-  const out = [], kinds = esWsTags_(plain, ES_WS_KIND_), matls = esWsTags_(plain, ES_WS_MATL_), gas = plain.indexOf('gas') !== -1, gasForms = ES_WS_SYN_.gas, trac = plain.indexOf('tracpipe') !== -1 || plain.indexOf('autoflare') !== -1;
+  const out = [], kinds = esWsTags_(plain, ES_WS_KIND_), matls = esWsTags_(plain, ES_WS_MATL_), gas = plain.indexOf('gas') !== -1, gasForms = ES_WS_SYN_.gas, trac = plain.indexOf('tracpipe') !== -1 || plain.indexOf('autoflare') !== -1, valve = plain.indexOf('valve') !== -1;
   idx.forEach(x => {
     if (kinds.some(k => x.kinds.indexOf(k) === -1)) return;                                              // a tee is only ever a tee
     if (matls.length && x.matls.length && !matls.some(k => x.matls.indexOf(k) !== -1)) return;         // galvanized is not black, brass or copper
     if (gas && !gasForms.some(f => x.hay.indexOf(' ' + f + ' ') !== -1)) return;                         // a gas valve is a part listed for gas
+    if (valve && !/ (?:valves?|vlv|stops?|cock|hosebib|drain) /.test(x.hay)) return;                     // and a valve is a valve, never the pipe it goes on (Dec 16: a gas valve came back as a coil of gas pipe)
     if (trac && !/ (?:tracpipe|autoflare|fgp|omegaflex) /.test(x.hay)) return;                          // TracPipe takes its own fittings (OmegaFlex FGP- part numbers)
     let hit = 0;
     for (const s of sizes) { if (x.sizes.indexOf(s) === -1) { if (x.sizes.length) return; } else hit++; }   // a part in another size is another part
@@ -969,8 +970,11 @@ function esWsSet_(m, c) {
   if (m.unit === 'ft' && c.unit === 'ea' && c.coil) { const ft = m.qty, n = Math.max(1, Math.ceil(ft / c.coil - 1e-9)); m.qty = n; m.note = `${n === 1 ? 'one' : n} ${c.coil} ft coil${n === 1 ? '' : 's'} for ${esQty_(ft)} ft`; }
   m.pn = c.pn; m.book = c.name; m.cost = c.cost; m.unit = c.unit || m.unit || 'ea'; m.n = c.n; m.last = c.last; m.src = 'ws'; return m;
 }
-/** Feet of pipe can only be costed from a part priced by the foot or by a coil of known length. */
-function esWsFits_(m, c) { return !(m.unit === 'ft' && c.unit === 'ea' && !c.coil); }
+/** Feet of pipe can only be costed from a part priced by the foot or by a coil of known length; a single part is never a coil of pipe. */
+function esWsFits_(m, c) {
+  if (m.unit === 'ft') return !(c.unit === 'ea' && !c.coil);
+  return !(c.coil && !/ (?:pipe|tube|tubing|coil|roll|reel|tracpipe) /.test(' ' + esWsNorm_(m.name) + ' '));          // and a coil of pipe is only the match for pipe
+}
 
 /**
  * Costs every material that isn't costed yet. In order: a name copied from the "what we buy" list or a product #;
