@@ -722,10 +722,40 @@ new `weinstein_costs.gs` over the old one, deploy a new version. Nothing else ch
   the model's judgment from the description. Hours a tech states always stand. All of it is editable on the page, and
   the flat rate book's price for the job is shown next to the build up when there is one.
 
+**Live on Dec 15, 2026** (HCP Estimate script version 19, page merged to main)
+
+- The page went live with saving to HCP off. `weinstein_costs.gs` is a second file in the HCP Estimate project and is
+  NOT in the tech-notes repo (the repo is public; the file is what we pay the supplier). `verifyAccess()` reports
+  "Weinstein cost list loaded — 1948 parts".
+- First runs against the real model (`testParse`, `testParse2`, `testParse3` in the editor: a toilet swap, a 50 gallon
+  electric water heater, a water service with a dig; each prints the wording, the labor build up, every material with
+  where its cost came from, and the price). What they showed, and what was changed the same night:
+  - "we supply it" was read as the homeowner supplying. The rules now say the speaker is a Golden Rule tech, so "we",
+    "us" and "our" are Golden Rule, and "HO" is only for a customer or owner supplying.
+  - A part from the "what we buy" list showed up on a job that didn't use it, and the toilet the tech named was listed
+    a second time from that list. The list is now introduced as a lookup only, the rules say one entry per thing, and
+    `esOnce_` makes sure of it after matching: the same Weinstein part twice is one line (a fixture keeps the larger
+    count, small parts add up), and a second fixture of the same kind that the tech never named is dropped.
+  - "Kohler Highline toilet" matched a Highline TANK. A part whose description names a piece (tank, bowl, seat, trim,
+    cartridge, flapper, pan, gasket and a few more: `ES_WS_PIECE_`) is only a full match when that piece was asked for.
+  - Hours ran well over our averages (8 tech hours on site for a water heater against 4.5). The averages are now given
+    in tech hours, the tasks must add up to them within half an hour, and padding for protection, supply runs, testing
+    and cleanup is ruled out because the averages already hold them.
+  - "Two techs, one day" came back as 21 hours. The model now gives the stated total in `said_hours` and the script
+    scales the tasks to it (`esFitHours_`), so what the tech says always stands.
+  - Pipe by the foot ("1 inch Type K copper") was left at a rough market number ($6 a foot against the $18.74 we paid).
+    The part picker is told how Weinstein lists pipe (size X length, priced by the foot).
+- Results after the changes: toilet swap with stop and supply 2.5 tech hours (2 on site plus travel), $725; 50 gallon
+  electric water heater with expansion tank 6 tech hours (5 on site plus travel for two), $1,975 against $2,275 in the
+  flat rate book; 60 foot Type K water service, two techs one day plus the excavator, $5,275.
+- Known and left for now: a part named loosely gets the most ordered part of that name, which can be the wrong
+  material (a bare "ball valve" on the copper service came back as the 1 inch PVC one, $6.32, not the press valve,
+  $28.68). The rules tell the model to name the connection; it doesn't always. Every part can be changed on the page.
+
 **Not carried over from the Estimator project**: its pricing-notes.md, comparable past jobs, scrap copper weight, and
 filing each estimate to the project. Commercial plan bids get the 30% markup but no quantity takeoff or RFI list.
 
-**Checks**: `node estimate-server.js ..` (151: matching, costing, the sums, the page's arithmetic against the
+**Checks**: `node estimate-server.js ..` (160: matching, costing, the sums, the page's arithmetic against the
 script's on 400 made up jobs, the switch, and every save path with it on) and the Estimate part of `node flows.js ..`
-(both modes). The model's side is faked in both: the first real write-ups after it goes live are the test of the
-prompt. `debugWriteup()` still shows what the model returned and why it stopped.
+(both modes). The model's side is faked in both; `testParse`, `testParse2` and `testParse3` in the editor run the
+real model and change nothing. `debugWriteup()` still shows what the model returned and why it stopped.

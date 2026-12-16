@@ -111,7 +111,7 @@ var WS_COSTS_ = [
 `;
 vm.runInContext(WS_FIXTURE + fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
   "\nconst __realClaude = esClaude_;\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
-  "this.t = { esPromptText: () => esPrompt_(esJobFields_()), esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esWsRows_, esWsSearch_, esWsMatch_, esWsHouse_, esWsNorm_, esCalc_, esLaborIn_, esBreakdown_, esTakeoff_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, realClaude: __realClaude, esNote_, esWhoNote_, esRoundUp_, esNeeds_, esRates_, esPricingIn_, esOptionNote_ };", ctx);
+  "this.t = { esFitHours_, esOnce_, esPromptText: () => esPrompt_(esJobFields_()), esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esWsRows_, esWsSearch_, esWsMatch_, esWsHouse_, esWsNorm_, esCalc_, esLaborIn_, esBreakdown_, esTakeoff_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, realClaude: __realClaude, esNote_, esWhoNote_, esRoundUp_, esNeeds_, esRates_, esPricingIn_, esOptionNote_ };", ctx);
 const t = ctx.t;
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
@@ -524,6 +524,30 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   ok("travel: TRAVEL_HOURS = 0 turns the line off", o.labor.tasks.length === 3 && o.calc.th === 2 && o.labor.good === 1.5 && t.esRates_().travel === 0);
   store.TRAVEL_HOURS = "0.75";
   ok("travel: another figure is taken from the script property", t.esRates_().travel === 0.75 && t.esParse_("toilet swap", "new").estimate.options[0].labor.tasks[3].hours === 0.75 && /Travel \(45 min per tech, per visit\)/.test(t.esParse_("toilet swap", "new").estimate.options[0].labor.tasks[3].task));
+  delete store.TRAVEL_HOURS;
+  // A fixture is costed once (first live runs, Dec 15: the toilet the tech named, and the same toilet again from the buy list)
+  const mk = (pn, book, cost, said, qty) => ({ pn: pn, book: book, name: book, cost: cost, said: said || "", qty: qty || 1, unit: "ea", src: pn ? "ws" : "est", allowance: false });
+  let once = t.esOnce_([mk("1", "KOHLER 26077-0 TWO-PIECE ELONGATED TOILET", 20298, "Kohler Highline"), mk("1", "KOHLER 26077-0 TWO-PIECE ELONGATED TOILET", 20298), mk("2", "MAINLINE 4X3 WAX RING", 338)]);
+  ok("one fixture: the same part listed twice is one line, not two toilets", once.length === 2 && once[0].qty === 1 && once[0].said === "Kohler Highline");
+  once = t.esOnce_([mk("3", "3/4 PROPRESS COUPLING", 1186, "", 2), mk("3", "3/4 PROPRESS COUPLING", 1186, "", 3)]);
+  ok("one fixture: small parts listed twice add up", once.length === 1 && once[0].qty === 5);
+  once = t.esOnce_([mk("4", "KOHLER K-3493-0 WHITE HIGHLINE 2 PIECE ELONGATED TOILET", 37512, "Kohler Highline"), mk("1", "KOHLER 26077-0 TWO-PIECE ELONGATED TOILET", 20298), mk("5", "KOHLER 4636-RL-0 ELONGATED TOILET SEAT", 4334), mk("2", "MAINLINE 4X3 WAX RING", 338)]);
+  ok("one fixture: a second toilet the tech never named goes, the one they named stays", once.length === 3 && once[0].pn === "4" && !once.some(m => m.pn === "1"));
+  once = t.esOnce_([mk("4", "KOHLER K-3493-0 HIGHLINE TOILET", 37512, "Highline in the hall bath"), mk("1", "KOHLER 26077-0 TOILET", 20298, "the complete solution upstairs")]);
+  ok("one fixture: two toilets the tech named are both kept", once.length === 2);
+  once = t.esOnce_([mk("6", "BRADFORD WHITE 50 GALLON ELECTRIC RESIDENTIAL WATER HEATER", 60108, "Bradford White"), mk("7", "MAINLINE 26 ALUMINUM WATER HEATER PAN", 4492), mk("8", "FLEXTRON THERMAL EXPANSION TANK 2.1 GAL", 5030)]);
+  ok("one fixture: a pan and an expansion tank are not a second water heater", once.length === 3);
+
+  // What the tech said the job takes stands, however the model split it (first live run, Dec 15: "two techs, one day" came back as 21 hours)
+  const fit = t.esFitHours_([{ task: "Dig", hours: 6 }, { task: "Pipe", hours: 5 }, { task: "Backfill", hours: 3 }, { task: "Set up", hours: 2 }, { task: "Old line", hours: 2 }, { task: "Connect", hours: 2 }, { task: "Cleanup", hours: 1 }], 16);
+  ok("said hours: the tasks are scaled to add up to the stated total", fit.tasks.length === 7 && Math.abs(fit.tasks.reduce((a, x) => a + x.hours, 0) - 16) < 0.001 && fit.tasks.every(x => x.hours >= 0.25) && fit.tasks[0].hours > fit.tasks[6].hours, fit);
+  ok("said hours: a split that already adds up is left alone", t.esFitHours_([{ task: "A", hours: 1.5 }, { task: "B", hours: 0.5 }], 2).tasks.map(x => x.hours).join() === "1.5,0.5");
+  store.TRAVEL_HOURS = "0";
+  reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { hours_said: true, said_hours: 3, good_hours: 1.5, bad_hours: 3 })] }));
+  o = t.esParse_("toilet swap, call it three hours", "new").estimate.options[0];
+  ok("said hours: the estimate carries the tech's total, and the good and bad figures move with it", o.calc.th === 3 && o.labor.said === true && o.labor.good === 3 && o.labor.bad >= 3, o.labor);
+  reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { hours_said: false, said_hours: 9 })] }));
+  ok("said hours: ignored unless the tech said them", t.esParse_("toilet swap", "new").estimate.options[0].calc.th === 2);
   delete store.TRAVEL_HOURS;
   const dig = t.esCalc_(Object.assign({ title: "T", supply: "GR" }, t.esPricingIn_({ labor: { mode: "hours", techs: 2, tasks: [{ task: "Dig", hours: 16 }] }, materials: [], equipment: [{ name: "Excavator", kind: "excavator", days: 1 }] })), R);
   ok("excavator: $1,000 a day billed against $700 a day cost", dig.eq_sell === 100000 && dig.eq_cost === 70000);
