@@ -382,7 +382,7 @@ const ES_EST_RULES_ = [
   '- Give each task the time a competent crew really takes, to the quarter hour. Setup, testing and cleanup are each counted once and sized to the job: 15 to 30 minutes on a small job. No supply house run unless the technician says one is needed: when they list the parts, the parts are on the truck.',
   '- Typical times, in tech hours, to build a job that has no average below: ' + ES_UNIT_TIMES_,
   '- Never stretch a task to fill the day or to reach a round number, and never split one piece of work into two tasks. If your tasks add up to less than a day, that is the answer.',
-  '- If the technician said how long the job takes, that total stands: set "hours_said" true and split exactly that total across the tasks. Said in days ("2 guys, 1 day", "a day and a half for two"): put the number of days in "said_days" and the total in "said_hours" as TECH hours (2 techs for one day is 16). Said in hours ("about 3 hours"): "said_days" is 0 and "said_hours" is the tech hours (one tech for 3 hours is 3). Otherwise estimate it and set "hours_said" false, "said_hours" 0, "said_days" 0.',
+  '- If the technician said how long the job takes, that total stands: set "hours_said" true. Still give each task its REAL time: do not stretch the tasks to reach the stated total, the script adds the rest of the stated time as its own line (when the stated total is less than your tasks, it scales them down). Said in days ("2 guys, 1 day", "a day and a half for two"): put the number of days in "said_days" and the total in "said_hours" as TECH hours (2 techs for one day is 16). Said in hours ("about 3 hours"): "said_days" is 0 and "said_hours" is the tech hours (one tech for 3 hours is 3). Otherwise estimate it and set "hours_said" false, "said_hours" 0, "said_days" 0.',
   '- Golden Rule\'s own averages for common jobs, in TECH HOURS on site from Start to Finish. Travel is not in them; protecting the area, testing and cleanup ARE: toilet clog 0.5; toilet rebuild 1; shower cartridge 1; shut off valve replacement 1; hose bib replacement 1.25; kitchen sink clog 1.25; garbage disposal install 1.25; kitchen faucet install 1.5; toilet install 1.75; standard tank water heater replacement 4.5 (2 techs, a little over 2 hours each).',
   '- For a job on that list your tasks must ADD UP to its figure, within half an hour. Do not pad it: no extra time for protection, testing or cleanup, they are already in the average. Add to it only for other work the technician named (a shut off valve replaced along with a toilet adds about half of its own figure, since the setup is shared) or for a difficulty they described. good_hours is then the figure itself and bad_hours about a third more.',
   '- Travel to the job is added for you, per tech and per visit. Never include travel or drive time in the tasks, or in good_hours / bad_hours.',
@@ -606,14 +606,20 @@ function esLaborPlan_(p, rates) {
   const saidDays = p.said && Number(p.said_days) > 0 && Number(p.said_days) <= 60 ? Math.round(Number(p.said_days) * 2) / 2 : 0;
   const saidHours = p.said && Number(p.said_hours) > 0 && Number(p.said_hours) <= 2000 ? Number(p.said_hours) : 0;
   let total = 0, basis = '', inside = false, k = 1;
+  // What was said stands. Tasks that come to less keep their real time and the rest is its own line, so no task is
+  // stretched to fill the day (TJ, Dec 16 2026: "install gas valves, 3 hours" on a job said to take a day); tasks that come to more are scaled down.
+  const said = (target, label) => {
+    if (est <= target + 0.001) { if (target - est >= 0.25) tasks.push({ task: label, hours: r2(target - est), fill: true }); return 1; }
+    const fit = esFitHours_(tasks, target); tasks = fit.tasks; return fit.k;
+  };
   if (saidDays) {
     visits = Math.max(visits, Math.ceil(saidDays)); total = r2(crew * day * saidDays); inside = true;
-    const fit = esFitHours_(tasks, Math.max(0.25, r2(total - travel()))); tasks = fit.tasks; k = fit.k;
-    basis = `As said on site: ${crewText} × ${esQty_(saidDays)} day${saidDays === 1 ? '' : 's'} = ${hrs(total)}, travel included.`;
+    k = said(Math.max(0.25, r2(total - travel())), `Rest of the ${saidDays === 1 ? 'day' : 'time'}, as said on site`);
+    basis = `As said on site: ${crewText} × ${esQty_(saidDays)} day${saidDays === 1 ? '' : 's'} = ${hrs(total)}, travel included. The tasks alone come to ${hrs(est)}.`;
   } else if (saidHours) {
-    const fit = esFitHours_(tasks, saidHours); tasks = fit.tasks; k = fit.k;
+    k = said(saidHours, 'Rest of the time said on site');
     total = r2(saidHours + travel());
-    basis = `As said on site: ${hrs(saidHours)}, plus travel.`;
+    basis = `As said on site: ${hrs(saidHours)}, plus travel.${est < saidHours - 0.24 ? ' The tasks alone come to ' + hrs(est) + '.' : ''}`;
   } else if (p.day_rate && crew >= 2 && est + travel() > crew * day / 4) {
     const half = crew * day / 2;
     let halves = Math.ceil((est + travel()) / half - 1e-9);
@@ -632,7 +638,7 @@ function esLaborPlan_(p, rates) {
   total = r2(tasks.reduce((a, x) => a + x.hours, 0));
   // the bracket: a job billed by the day costs the day even when it goes well; a bad day is the model's own figure, carried along
   const mg = Number(p.good) > 0 ? r2(Number(p.good) * k + t) : 0, mb = Number(p.bad) > 0 ? Math.round((Number(p.bad) * k + t) * 2) / 2 : 0;
-  return { tasks: tasks, crew: crew, visits: visits, good: inside || p.said ? total : Math.min(total, mg || total), bad: Math.max(total, mb), basis: basis };
+  return { tasks: tasks, crew: crew, visits: visits, good: inside || p.said ? total : Math.min(total, mg || total), bad: Math.min(Math.max(total, mb), total * 2), basis: basis };
 }
 
 /** Tasks made to add up to a stated total of tech hours: each scaled, to the quarter hour, the largest taking up the rounding. k is the scale used. */

@@ -574,6 +574,9 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   const sumOf = p => Math.round(p.tasks.reduce((a, x) => a + x.hours, 0) * 100) / 100;
   let p = t.esLaborPlan_({ tasks: T3, crew: 2, visits: 1, said: true, said_hours: 16, said_days: 1 }, R);
   ok("said in days: 2 guys, 1 day is 16 tech hours with the drive inside it, not 17", sumOf(p) === 16 && p.tasks[p.tasks.length - 1].travel === true && p.tasks[p.tasks.length - 1].hours === 1 && p.visits === 1 && p.good === 16 && /2 techs × 1 day = 16 tech hours, travel included/.test(p.basis), p);
+  ok("said in days: no task is stretched to fill the day; the rest of the day is its own line", p.tasks[0].hours === 2 && p.tasks[3].hours === 0.75 && p.tasks.filter(x => x.fill).length === 1 && p.tasks.filter(x => x.fill)[0].hours === 7.75 && /Rest of the day, as said on site/.test(p.tasks.filter(x => x.fill)[0].task) && /The tasks alone come to 7.25 tech hours/.test(p.basis), p);
+  p = t.esLaborPlan_({ tasks: T3, crew: 1, visits: 1, said: true, said_hours: 4, good: 4, bad: 30 }, R);
+  ok("said in hours, less than the tasks come to: they are scaled down to it; a wild bad figure is held to twice the job", Math.abs(sumOf(p) - 4.5) < 0.001 && !p.tasks.some(x => x.fill) && p.tasks[0].hours < 2 && p.bad === 9, p);
   p = t.esLaborPlan_({ tasks: T3, crew: 2, visits: 1, day_rate: true, good: 7, bad: 10 }, R);
   const fill = p.tasks.filter(x => x.fill)[0];
   ok("day rate job: the tasks stay at the real time and the round up to the crew day is its own line", sumOf(p) === 16 && fill && fill.hours === 7.75 && p.tasks[0].hours === 2 && /Rounded up to 1 crew day/.test(fill.task) && /7.25 tech hours on site/.test(p.basis) && p.visits === 1, p);
