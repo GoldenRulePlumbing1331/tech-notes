@@ -84,7 +84,7 @@ function fakeHcp(method, p, body) {
 ctx.__hcp = fakeHcp;
 ctx.__ai = (system, user) => { aiCalls.push({ system, user }); return replyFn ? replyFn(system, user) : reply; };
 // A made up cost list in the shape of weinstein_costs.gs. Descriptions read like Weinstein's; every cost here is invented.
-const WS_FIXTURE = `var WS_META_ = { from: "2026-01-02", to: "2026-12-14", parts: 21 };
+const WS_FIXTURE = `var WS_META_ = { from: "2026-01-02", to: "2026-12-14", parts: 32 };
 var WS_COSTS_ = [
 ["100001","VIEGA 29153 78177 3/4 PXP PROPRESS COPPER COUPLING LESS STOP LEAD FREE",10,"ea",249,566,"12/14"],
 ["100002","VIEGA 2915 78052 3/4 PXP PROPRESS COPPER COUPLING WITH STOP LEAD FREE",5,"ea",23,40,"12/01"],
@@ -106,12 +106,23 @@ var WS_COSTS_ = [
 ["100018","11/2 HXH PVC DWV P-TRAP WITH SOCKET WELD JOINT",5,"ea",40,45,"12/01"],
 ["100019","VIEGA 29152 78147 3/4X1/2 PXP PROPRESS COPPER REDUCER LEAD FREE",16,"ea",33,40,"12/01"],
 ["100020","NAVIEN NPE-240A2 INDOOR OR OUTDOOR WALL-HUNG NG/LP 0.95 UEF TANKLESS WATER HEATER 199 900",1800,"ea",3,3,"10/01"],
-["100021","ISE 80926A BADGER 5 1/2 HP CONT DISPOSER WITH CORD (OLD PART# 79883A-ISE)",150,"ea",7,7,"11/01"]
+["100021","ISE 80926A BADGER 5 1/2 HP CONT DISPOSER WITH CORD (OLD PART# 79883A-ISE)",150,"ea",7,7,"11/01"],
+["100022","OMG FGP-CS-125-50 1-1/4 X 50 COUNTERSTRIKE",500,"ea",1,1,"05/29"],
+["100023","OMEGA FGP-CS-750-25 3/4X25 COUNTERSTRIKE 3/4 REEL",170,"ea",2,2,"09/23"],
+["100024","OMEGAFLEX FGP-CS-750-50 3/4X50 BLACK COUNTERSTRIKE 300 STAINLESS STEEL FLEXIBLE TUBING",300,"ea",3,3,"06/16"],
+["100025","OMEGAFLEX FGP-FST-1250 11/4 MHTXFLARE AUTOFLARE BRASS ADAPTER",80,"ea",1,2,"05/29"],
+["100026","EVERFLOW 4534Y 3/4 IN GAS BALL VALVE FIP X FIP YELLOW HANDLE",10,"ea",18,19,"12/10"],
+["100027","11/4X1 CLASS 150 THRD GALVANIZED MALLEABLE IRON REDUCING COUPLING IMPORT",8,"ea",2,3,"09/04"],
+["100028","3/4 CLASS 150 THRD GALVANIZED MALLEABLE IRON TEE IMPORT",5,"ea",1,1,"09/04"],
+["100029","3/4X6 STANDARD BLACK WELDED STEEL NIPPLE IMPORT",2,"ea",5,5,"09/04"],
+["100030","IPEX 221014 11/4X150 SDR11 PE2406 YELW GAS PIPE SOLD PER COIL",300,"ea",1,1,"09/04"],
+["100031","EVERFLOW PPS-G114 20GA 1-1/4 GALVANIZED PIPE STRAPS / 2 HOLE",1,"ea",3,3,"09/04"],
+["100032","BOSHART MASS-125 11/4 SS SWAGED INSERT MALE ADT",12,"ea",4,4,"09/04"]
 ];
 `;
 vm.runInContext(WS_FIXTURE + fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
   "\nconst __realClaude = esClaude_;\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
-  "this.t = { esFitHours_, esOnce_, esPromptText: () => esPrompt_(esJobFields_()), esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esWsRows_, esWsSearch_, esWsMatch_, esWsHouse_, esWsNorm_, esCalc_, esLaborIn_, esBreakdown_, esTakeoff_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, realClaude: __realClaude, esNote_, esWhoNote_, esRoundUp_, esNeeds_, esRates_, esPricingIn_, esOptionNote_ };", ctx);
+  "this.t = { esLaborPlan_, esWsCoil_, esFitHours_, esOnce_, esPromptText: () => esPrompt_(esJobFields_()), esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esWsRows_, esWsSearch_, esWsMatch_, esWsHouse_, esWsNorm_, esCalc_, esLaborIn_, esBreakdown_, esTakeoff_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, realClaude: __realClaude, esNote_, esWhoNote_, esRoundUp_, esNeeds_, esRates_, esPricingIn_, esOptionNote_ };", ctx);
 const t = ctx.t;
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
@@ -130,13 +141,13 @@ ok("labor only title", t.esFullTitle_("Gas line tracing", "LABOR") === "Gas line
 ok("customer text = description, then lines, then conditions", t.esDescText_(w) === "Install a homeowner supplied toilet.\n\nRemove existing toilet\nSet new toilet\nTest and cleanup\n\n" + w.conditions);
 
 /* ---- material costs: the Weinstein order history (a made up list here: the real one is not kept in this repo) ---- */
-ok("cost list: loaded, and the page is told how many parts and from when", t.esWsRows_().length === 21 && (i => i.costs.parts === 21 && i.costs.from === "2026-01-02" && i.costs.to === "2026-12-14")(t.esInit_("Kyle Hunt")));
+ok("cost list: loaded, and the page is told how many parts and from when", t.esWsRows_().length === 32 && (i => i.costs.parts === 32 && i.costs.from === "2026-01-02" && i.costs.to === "2026-12-14")(t.esInit_("Kyle Hunt")));
 let c = t.esWsSearch_("1/2 angle stop");
 ok("match: 1/2 angle stop → the stop we order most, a full match, with what we pay and how often", c.length >= 2 && c[0].pn === "100008" && c[0].strong === true && c[0].cost === 620 && c[0].n === 28 && c[1].pn === "100009", c.map(x => x.pn + " " + x.n));
 c = t.esWsSearch_("quarter turn angle stop 1/2");
 ok("match: 'quarter turn' is not read as a 1/4 size", c.length && c[0].pn === "100008", c.map(x => x.name));
 c = t.esWsSearch_("three quarter ball valve");
-ok("match: spoken size → 3/4; between similar parts the one ordered most often comes first", c.length === 2 && c[0].pn === "100003" && c[0].n === 240 && c[1].pn === "100004" && c.every(x => x.strong), c.map(x => x.pn));
+ok("match: spoken size → 3/4; between similar parts the one ordered most often comes first", c.length === 3 && c[0].pn === "100003" && c[0].n === 240 && c[1].pn === "100004" && c[2].pn === "100026" && c.every(x => x.strong), c.map(x => x.pn));
 ok("match: Weinstein's 11/2 is 1 1/2", t.esWsSearch_("1 1/2 pvc p-trap")[0].pn === "100018" && t.esWsSearch_("1-1/2 inch PVC p trap")[0].strong === true);
 ok("match: 40 gallon is not matched by a 40 MBTU 50 gallon heater", t.esWsSearch_("40 gallon gas water heater")[0].pn === "100012" && t.esWsSearch_("50 gallon gas water heater")[0].pn === "100013" && t.esWsSearch_("50 gallon electric water heater")[0].pn === "100011");
 ok("match: a Badger 5, 1/2 HP is found by its horsepower", t.esWsSearch_("garbage disposal 1/2 hp")[0].pn === "100021");
@@ -511,9 +522,12 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   // material 224.20 + 6% = 237.65 our cost; labor 2.5 hr = 250.00 cost → 487.65; floor 696.65 → 725.00
   ok("6% tax: material cost with tax, the floor and the recommended price", g.mat_base === 22420 && g.mat_cost === 23765 && Math.abs(g.mat_sell - 29706.5) <= 0.5 && g.cost === 48765 && g.floor === 69665 && g.under === true && g.rec === 72500, g);
   ok("the model is told travel is added for it", /Travel to the job is added for you, per tech and per visit/.test(aiCalls[aiCalls.length - 1].system));
-  reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { crew: 2, visits: 2 })] }));
+  reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { crew: 2, visits: 2, visits_said: true })] }));
   o = t.esParse_("toilet swap", "new").estimate.options[0];
   ok("travel: per tech and per visit (2 techs, 2 visits = 2 hours)", o.labor.tasks[3].hours === 2 && o.calc.th === 4 && o.labor.good === 3.5 && o.labor.bad === 5, o.labor);
+  reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { crew: 2, visits: 2 })] }));
+  o = t.esParse_("toilet swap", "new").estimate.options[0];
+  ok("visits: one visit unless the tech said there is a return trip (Dec 16: the model added a second trip by itself)", o.labor.visits === 1 && o.labor.tasks[3].hours === 1 && o.calc.th === 3, o.labor);
   reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { labor: TOILET.options[0].labor.concat([{ task: "Travel to site and back", hours: 1 }]) })] }));
   o = t.esParse_("toilet swap", "new").estimate.options[0];
   ok("travel: a travel line the model wrote anyway is dropped, so it is never counted twice", o.labor.tasks.length === 4 && o.labor.tasks.filter(x => /travel/i.test(x.task)).length === 1 && o.calc.th === 2.5, o.labor.tasks);
@@ -551,6 +565,54 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   delete store.TRAVEL_HOURS;
   const dig = t.esCalc_(Object.assign({ title: "T", supply: "GR" }, t.esPricingIn_({ labor: { mode: "hours", techs: 2, tasks: [{ task: "Dig", hours: 16 }] }, materials: [], equipment: [{ name: "Excavator", kind: "excavator", days: 1 }] })), R);
   ok("excavator: $1,000 a day billed against $700 a day cost", dig.eq_sell === 100000 && dig.eq_cost === 70000);
+}
+
+
+/* ---- Dec 16 2026: TJ's pool heater gas line run. Hours, visits, part kinds, coils, rough market numbers ---- */
+{
+  const R = t.esRates_(), T3 = [{ task: "Hand dig the trench", hours: 2 }, { task: "Run the pipe in its sleeve", hours: 1 }, { task: "Tie in at the meter", hours: 1 }, { task: "Pipe the heater", hours: 0.75 }, { task: "Test, purge and light", hours: 1 }, { task: "Backfill and clean up", hours: 1.5 }];
+  const sumOf = p => Math.round(p.tasks.reduce((a, x) => a + x.hours, 0) * 100) / 100;
+  let p = t.esLaborPlan_({ tasks: T3, crew: 2, visits: 1, said: true, said_hours: 16, said_days: 1 }, R);
+  ok("said in days: 2 guys, 1 day is 16 tech hours with the drive inside it, not 17", sumOf(p) === 16 && p.tasks[p.tasks.length - 1].travel === true && p.tasks[p.tasks.length - 1].hours === 1 && p.visits === 1 && p.good === 16 && /2 techs × 1 day = 16 tech hours, travel included/.test(p.basis), p);
+  p = t.esLaborPlan_({ tasks: T3, crew: 2, visits: 1, day_rate: true, good: 7, bad: 10 }, R);
+  const fill = p.tasks.filter(x => x.fill)[0];
+  ok("day rate job: the tasks stay at the real time and the round up to the crew day is its own line", sumOf(p) === 16 && fill && fill.hours === 7.75 && p.tasks[0].hours === 2 && /Rounded up to 1 crew day/.test(fill.task) && /7.25 tech hours on site/.test(p.basis) && p.visits === 1, p);
+  p = t.esLaborPlan_({ tasks: [{ task: "A", hours: 1 }, { task: "B", hours: 0.5 }], crew: 2, visits: 1, day_rate: true }, R);
+  ok("day rate job: a small one is still billed by the hour", sumOf(p) === 2.5 && !p.tasks.some(x => x.fill), p);
+  p = t.esLaborPlan_({ tasks: T3.concat([{ task: "More", hours: 10 }]), crew: 2, visits: 1, day_rate: true }, R);
+  ok("day rate job: over a day goes to the next half crew day, with a visit a day", sumOf(p) === 24 && p.visits === 2 && p.tasks[p.tasks.length - 1].hours === 2, p);
+  p = t.esLaborPlan_({ tasks: T3, crew: 1, visits: 1, day_rate: false, good: 6, bad: 9 }, R);
+  ok("an ordinary job: the tasks as estimated plus travel, and the basis says so", sumOf(p) === 7.75 && p.good === 6.5 && p.bad === 9.5 && /Built up task by task: 7.25 tech hours on site, plus travel/.test(p.basis), p);
+  const lab = t.esLaborIn_({ mode: "hours", techs: 2, visits: 1, tasks: t.esLaborPlan_({ tasks: T3, crew: 2, visits: 1, day_rate: true }, R).tasks, basis: "Built up task by task." });
+  ok("the round up line and the basis survive the trip to the page and back", lab.tasks.some(x => x.fill === true) && lab.basis === "Built up task by task." && t.esPricingIn_({ labor: lab }).labor.tasks.some(x => x.fill === true));
+  ok("the breakdown says where the hours came from", t.esBreakdown_({ title: "T", supply: "GR", labor: lab, materials: [], equipment: [] }, R, true).indexOf("Built up task by task.") !== -1);
+
+  const names = q => t.esWsSearch_(q, 6).map(c => c.pn);
+  ok("kind: a tee is never matched to a reducing coupling or to pipe straps", names("1 1/4 galvanized tee").length === 0, names("1 1/4 galvanized tee"));
+  ok("kind: a tee in the right size and material is found", t.esWsSearch_("3/4 galvanized tee", 3)[0].pn === "100028" && t.esWsSearch_("3/4 galv tee", 3)[0].strong === true);
+  ok("material: galvanized is not black iron", names("3/4 x 6 galvanized nipple").length === 0 && names("3/4 x 6 black nipple")[0] === "100029");
+  ok("gas: a gas valve is a valve listed for gas, never the press valve we buy most", names("3/4 gas ball valve")[0] === "100026" && names("3/4 gas ball valve").indexOf("100003") === -1, names("3/4 gas ball valve"));
+  ok("TracPipe: 'trac', 'tracpipe' and 'CSST' all find the AutoFlare adapter, not an insert fitting", [ "1 1/4 male trac adapt", "1 1/4 TracPipe AutoFlare male adapter", "1-1/4 CSST male adapter" ].every(q => names(q)[0] === "100025" && names(q).indexOf("100032") === -1), names("1 1/4 male trac adapt"));
+  ok("coil: the feet in a coil are read from the description, and a nipple or a per foot part is not a coil", t.esWsCoil_("OMG FGP-CS-125-50 1-1/4 X 50 COUNTERSTRIKE", "ea") === 50 && t.esWsCoil_("IPEX 221014 11/4X150 SDR11 PE2406 YELW GAS PIPE SOLD PER COIL", "ea") === 150 && t.esWsCoil_("11/4X12 STANDARD BLACK WELDED STEEL NIPPLE IMPORT", "ea") === 0 && t.esWsCoil_("3/4X10 TYPE L HARD COPPER TUBE", "ft") === 0);
+  aiCalls = []; reply = "";
+  let ms = t.esWsMatch_([mk("1 1/4 TracPipe CounterStrike CSST", 1200, { qty: 25, unit: "ft", said: "25f roll of 1-1/4 tracpipe" }), mk("3/4 TracPipe CounterStrike CSST", 800, { qty: 20, unit: "ft" })]);
+  ok("coil: 25 ft of 1 1/4 TracPipe is ONE 50 ft coil at the coil price, never the coil price 25 times", ms[0].pn === "100022" && ms[0].qty === 1 && ms[0].unit === "ea" && ms[0].cost === 50000 && /one 50 ft coil for 25 ft/.test(ms[0].note), ms[0]);
+  ok("coil: of two coil lengths, the cheaper one that covers the run", ms[1].pn === "100023" && ms[1].qty === 1 && ms[1].cost === 17000, ms[1]);
+  replyFn = (sys) => /rough cost in dollars/.test(sys) ? '[{"k":0,"cost":5.25},{"k":1,"cost":31}]' : "";
+  aiCalls = [];
+  ms = t.esWsMatch_([mk("1 1/4 x 3/4 galvanized reducing coupling", 0), mk("1 1/4 galvanized tee", 0), mk("wax ring", 0)]);
+  ok("rough market: a part that is not in the order history and came with no number gets one, labeled rough", ms[0].src === "est" && ms[0].cost === 525 && ms[1].src === "est" && ms[1].cost === 3100 && ms[2].src === "ws" && aiCalls.filter(c => /rough cost in dollars/.test(c.system)).length === 1 && !/wax ring/.test(aiCalls.filter(c => /rough cost in dollars/.test(c.system))[0].user), ms);
+  replyFn = null;
+
+  const POOL = Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { title: "Natural Gas Line to Pool Heater", crew: 2, visits: 2, day_rate: true, labor: T3, good_hours: 7, bad_hours: 10, service: "natural gas line pool heater",
+    materials: [{ name: "1 1/4 TracPipe CounterStrike CSST", qty: 25, unit: "ft", est_cost: 12, said: "25f roll of 1-1/4 tracpipe" }, { name: "3/4 gas ball valve", qty: 1, unit: "ea", est_cost: 12, said: "3/4 gas valve" }],
+    equipment: [{ name: "Trencher or hand dig tools", kind: "other", days: 1, est_cost: 0 }] })] });
+  reply = JSON.stringify(POOL);
+  const po = t.esParse_("new gas line from meter to pool heater", "new").estimate.options[0];
+  ok("pool heater run: one visit, a crew day of 16 tech hours, no $0 equipment line, the coil costed once", po.labor.visits === 1 && po.calc.th === 16 && po.equipment.length === 0 && po.materials[0].qty === 1 && po.materials[0].cost === 50000 && po.materials[1].pn === "100026" && /Built up task by task/.test(po.labor.basis), { labor: po.labor, eq: po.equipment, m: po.materials });
+  ok("flat rate book: a gas line is not offered gas water heaters", po.services.length === 0, po.services);
+  const sys = aiCalls[aiCalls.length - 1] && aiCalls.filter(c => /ESTIMATING/.test(c.system)).pop().system;
+  ok("the model is told: one visit, real task times, exactly the parts the tech listed, a number for every part, hand dig for a short shallow trench", /A job that fits in a day is ONE visit/.test(sys) && /Never stretch a task to fill the day/.test(sys) && /the materials are exactly their list/.test(sys) && /ALWAYS give it, for every material/.test(sys) && /dug by hand: no equipment entry/.test(sys) && /"visits_said": false, "day_rate": false/.test(sys));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

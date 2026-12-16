@@ -87,18 +87,34 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   await page.click('#options .supply button[data-v="GR"]');
   ok("estimate: private notes are in their own box, not in the wording", (await page.inputValue("#pNote")) === "Flange looked rough." && !/Flange/.test(await page.inputValue("#options .odesc") + await page.inputValue("#options .olines")));
   ok("estimate: labor is built up by task, in tech hours", (await page.locator("#options .task").count()) === 3 && (await page.inputValue("#options .task >> nth=1 >> .tname")) === "Set the new toilet, stop and supply" && (await page.inputValue("#options .task >> nth=1 >> .thours")) === "1" && /2 tech hours × \$150\.00 = \$300\.00 · costs us \$200\.00/.test(await txt("#options .calc")) && (await page.inputValue("#options .lgood")) === "1.5" && (await page.inputValue("#options .lbad")) === "3", await txt("#options .calc"));
-  ok("estimate: every material comes costed, and says where the cost is from", (await page.locator("#options .mat").count()) === 5 && /✓ Weinstein #100017 · ordered 36× this year · last 12\/01/.test(await txt("#options .mat >> nth=0 >> .state")) && (await page.inputValue("#options .mat >> nth=2 >> .mcost")) === "6.20" && /EVERFLOW 81512C-NL/.test(await txt("#options .mat >> nth=2")) && /Rough market, not Weinstein or price book/.test(await txt("#options .mat >> nth=3 >> .state")) && /Allowance/.test(await txt("#options .mat >> nth=4 >> .state")) && /Qty 1: \$6\.20 · with tax \$6\.60 · sells for \$8\.25/.test(await txt("#options .mat >> nth=2 >> .mtot")), await txt("#options .mat >> nth=2"));
+  ok("estimate: every material comes costed, and says where the cost is from", (await page.locator("#options .mat").count()) === 5 && /^✓ Weinstein · 36×\/yr$/.test(await txt("#options .mat >> nth=0 >> .state")) && /#100017, last 12\/01/.test(await txt("#options .mat >> nth=0 >> .said")) && (await page.inputValue("#options .mat >> nth=2 >> .mcost")) === "6.20" && /EVERFLOW 81512C-NL/.test(await txt("#options .mat >> nth=2")) && /^Rough market$/.test(await txt("#options .mat >> nth=3 >> .state")) && /Allowance/.test(await txt("#options .mat >> nth=4 >> .state")) && /^sells \$8\.25$/.test(await txt("#options .mat >> nth=2 >> .mtot")), await txt("#options .mat >> nth=2"));
   ok("estimate: the price is worked out: labor, materials with tax and markup, cost and margin", /Labor: 2 tech hr · cost \$200\.00 · sell \$300\.00/.test(await sum()) && /Materials: cost \$449\.20 \+ tax = \$478\.40 · sell \$598\.00 \(25% markup\)/.test(await sum()) && /Built up \$898\.00 · cost \$678\.40 · margin 24\.5%/.test(await sum()), await sum());
   ok("estimate: built up under the 30% floor is said, and the recommended lump sum clears it", /Built up is under the 30% floor\. \$969\.15 clears it \(cost ÷ 0\.70\)/.test(await sum()) && /RECOMMENDED \$975\.00 · margin 30\.4% \(rounded up to the next 25 or 75\)/.test(await sum()) && /margin good/.test(await page.getAttribute("#options .margin", "class")), await sum());
   ok("estimate: bracket and what is still rough are shown; the flat rate book's price sits next to it", /Bracket at \$975\.00: good 1\.5 hr → 35\.5% · as priced 2 hr → 30\.4% · bad 3 hr → 20\.2% \(flange repair\)/.test(await sum()) && /1 material is on a rough market number, not Weinstein or price book/.test(await sum()) && /Flat rate book: Toilet Installation \(GR Supplied\) \$625\.00/.test(await txt("#options .bookline")), await sum());
+  // Dec 16 2026: a shorter page. The quantity and the cost sit beside the part, and the boxes that get pasted into HCP have a Copy button.
+  {
+    const box = async sel => page.locator("#options .mat >> nth=2 >> " + sel).boundingBox();
+    const n = await box(".mname"), q = await box(".mqty"), c = await box(".mcost");
+    ok("estimate: a material is one row: the part, then the quantity and the cost to its right", Math.abs(n.y - q.y) < 3 && Math.abs(n.y - c.y) < 3 && q.x > n.x + n.width - 1 && c.x > q.x + q.width - 1 && (await page.locator("#options .mathead").count()) === 1, { n, q, c });
+    const h = (await page.locator("#options .mat >> nth=2").boundingBox()).height;
+    ok("estimate: a matched material takes under 100 px of the page (it took about 300)", h < 100, h);
+    await page.click("#options .labrow >> nth=0 >> .cpy"); await page.waitForTimeout(120);
+    const d = await clip();
+    await page.click("#options .labrow >> nth=1 >> .cpy"); await page.waitForTimeout(120);
+    const l = await clip();
+    await page.click("#pNoteCopy"); await page.waitForTimeout(120);
+    ok("estimate: Copy buttons put the description, the line items and the private notes on the clipboard, each by itself", d === "Golden Rule will remove the existing toilet and install a new Kohler Highline toilet. All connections are tested for leaks." && l === "Remove and dispose of existing toilet\nInstall new wax ring and closet bolts\nSet new Kohler Highline toilet\nTest and cleanup" && (await clip()) === "Flange looked rough." && (await txt("#pNoteCopy")) === "Copied ✓", [d, l, await clip()]);
+    ok("estimate: the labor says where its hours came from", /Built up task by task: 2 tech hours on site/.test(await txt("#options .pr .costkey")));
+    ok("estimate: open items, swing items and code issues are folded into one line until wanted", !(await page.locator("#options details.more").getAttribute("open")) && /^Open items \(1\) · swing items \(\d\) · code issues \(0\)$/.test(await txt("#options details.more > summary")), await txt("#options details.more > summary"));
+  }
   ok("estimate: open items and swing items are there for the office", /Is the flange cast iron or PVC\?/.test(await page.inputValue("#options .oopen")) && (await page.inputValue("#options .oswing")).split("\n").length === 2 && (await page.inputValue("#options .ocode")) === "");
   await page.click("#options .acts button >> nth=0"); await page.waitForTimeout(300);
   ok("estimate: Rewrite wording changes the wording only", /^Polished\. Golden Rule/.test(await page.inputValue("#options .odesc")) && (await page.locator("#options .mat").count()) === 5 && (await page.locator("#options .task").count()) === 3);
   // corrections: swap a part, type a real cost, change the hours
-  await page.click('#options .mat >> nth=2 >> button:has-text("Change part")');
+  await page.click('#options .mat >> nth=2 >> button.lnk');
   ok("estimate: Change part lists the similar parts with what we pay and how often we order them", (await page.locator("#options .mat >> nth=2 >> .pick").count()) === 2 && /\$10\.00 each · ordered 10× this year · last 11\/20/.test(await txt("#options .mat >> nth=2 >> .pick >> nth=1")));
   await page.click("#options .mat >> nth=2 >> .pick >> nth=1");
-  ok("estimate: picking another part takes its cost and source", (await page.inputValue("#options .mat >> nth=2 >> .mcost")) === "10.00" && /✓ Weinstein #100009 · ordered 10× this year/.test(await txt("#options .mat >> nth=2 >> .state")) && !(await page.locator("#options .mat >> nth=2 >> .cands").isVisible()));
+  ok("estimate: picking another part takes its cost and source", (await page.inputValue("#options .mat >> nth=2 >> .mcost")) === "10.00" && /✓ Weinstein · 10×\/yr/.test(await txt("#options .mat >> nth=2 >> .state")) && /#100009/.test(await txt("#options .mat >> nth=2 >> .said")) && !(await page.locator("#options .mat >> nth=2 >> .cands").isVisible()));
   await page.fill("#options .mat >> nth=3 >> .mcost", "150");
   ok("estimate: a cost typed in replaces the rough market number and says so", /✓ Cost typed in/.test(await txt("#options .mat >> nth=3 >> .state")) && !/rough market/.test(await sum()), await sum());
   await page.fill("#options .mat >> nth=3 >> .mcost", "");
@@ -153,7 +169,7 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   // travel: its own labor line, 30 minutes per tech for each visit, and it follows the crew size and the visits
   await page.fill("#heard", "toilet swap with travel"); await page.click("#lookup"); await page.waitForTimeout(700);
   const hrsAt = n => page.inputValue("#options .task >> nth=" + n + " >> .thours");
-  ok("estimate: travel comes as its own labor line on top of the time on site", (await page.locator("#options .task").count()) === 4 && /^Travel \(30 min per tech, per visit\)$/.test(await page.inputValue("#options .task >> nth=3 >> .tname")) && (await hrsAt(3)) === "0.5" && /2\.5 tech hours × \$150\.00 = \$375\.00/.test(await txt("#options .calc")) && /30 minutes per tech for each visit/.test(await txt("#options .pr")), await txt("#options .calc"));
+  ok("estimate: travel comes as its own labor line on top of the time on site", (await page.locator("#options .task").count()) === 4 && /^Travel \(30 min per tech, per visit\)$/.test(await page.inputValue("#options .task >> nth=3 >> .tname")) && (await hrsAt(3)) === "0.5" && /2\.5 tech hours × \$150\.00 = \$375\.00/.test(await txt("#options .calc")), await txt("#options .calc"));
   await page.fill("#options .ltechs", "2");
   ok("estimate: a second tech doubles the travel, and the good and bad totals move with it", (await hrsAt(3)) === "1" && (await page.inputValue("#options .lgood")) === "2.5" && (await page.inputValue("#options .lbad")) === "4" && /3 tech hours/.test(await txt("#options .calc")), [await hrsAt(3), await page.inputValue("#options .lgood")]);
   await page.fill("#options .lvisits", "2");
@@ -241,7 +257,7 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   ok("estimate: a waiting write-up opens for pricing with what was said on site", await vis("#priceCard") && /Price Estimate #2301/.test(await txt("#priceTitle")) && /written up by Mike Smith/.test(await txt("#priceWho")) && /Check the shutoff inside/.test(await txt("#priceMsg")) && (await page.inputValue("#priceOpts .thours")) === "1.5" && /In HCP now: Hose Bib Replacement \(GR Supplied\) \$0\.00/.test(await txt("#priceOpts .shows")), await txt("#priceWho"));
   await page.click("#priceOpts details summary");
   ok("estimate: the wording is shown, not editable, when pricing later", /Replace the frost free hose bib/.test(await txt("#priceOpts .wording")) && (await page.locator("#priceOpts .odesc, #priceOpts .olines, #priceOpts .oname").count()) === 0);
-  await page.click('#priceOpts .mat button:has-text("Change part")'); await page.click("#priceOpts .mat .pick >> nth=0");
+  await page.click('#priceOpts .mat button.lnk'); await page.click("#priceOpts .mat .pick >> nth=0");
   await page.click("#priceSave"); await page.waitForTimeout(500);
   const pr = lastEst("priceit");
   ok("estimate: prices saved to the same estimate", pr.estimate_id === "est_7" && pr.options[0].id === "o7" && pr.options[0].labor.tasks[0].hours === 1.5 && pr.options[0].materials[0].pn === "100008" && pr.options[0].materials[0].src === "ws" && /Prices saved on Estimate #2301/.test(await txt("#priceSaveMsg")), await txt("#priceSaveMsg"));

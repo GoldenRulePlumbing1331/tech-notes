@@ -33,20 +33,34 @@
   details.pricing > summary { font-weight: 700; cursor: pointer; padding: 4px 0; }
   .pr .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .pr .calc { font-size: 14px; color: var(--muted); margin-top: 6px; }
-  .mat { background: var(--soft); border-radius: 10px; padding: 10px; margin-top: 8px; }
-  .mat .top { display: grid; grid-template-columns: 1fr 70px 40px; gap: 6px; align-items: center; }
-  .mat .said { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  /* materials and equipment: the name, the quantity and the cost on ONE row, the source and the total on the next (Dec 16 2026) */
+  .mat { background: var(--soft); border-radius: 8px; padding: 6px 8px; margin-top: 5px; }
+  .mat .top, .mathead { display: grid; grid-template-columns: minmax(0, 1fr) 52px 76px 34px; gap: 5px; align-items: center; }
+  .eqs .mat .top { grid-template-columns: minmax(0, 1fr) 52px 34px; }
+  .mat .top input, .mat .eqline input, .mat .eqline select { padding: 8px; font-size: 15px; }
+  .mat .top .x, .task .x { width: 34px; height: 38px; }
+  .mathead { padding: 0 8px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+  .mat .eqline { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 5px; margin-top: 5px; align-items: center; }
+  .mat .mline { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; margin-top: 4px; }
+  .mat .mline .mtot { margin-left: auto; white-space: nowrap; }
+  .mat .said { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mat .choice { background: var(--card); padding: 8px 10px; margin-top: 6px; font-size: 15px; }
   .mat .choice small { display: block; color: var(--muted); font-size: 13px; }
   .mat .choice small.costs { color: var(--ink); font-weight: 600; }
-  .mat .mtot { font-size: 14px; font-weight: 600; margin-top: 6px; }
+  .mat .mtot { font-size: 13px; font-weight: 600; }
+  .lnk { flex: none; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--brand); text-decoration: underline; cursor: pointer; }
+  .labrow { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .labrow label { flex: 1; }
+  .cpy { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--brand); border-radius: 8px; padding: 4px 10px; font: 600 13px/1.2 inherit; cursor: pointer; margin-bottom: 4px; }
+  details.more { margin-top: 10px; } details.more > summary { font-size: 13px; color: var(--muted); font-weight: 650; cursor: pointer; padding: 4px 0; }
+  .pr .nums.four { grid-template-columns: repeat(4, 1fr); gap: 5px; } .pr .nums.four input { padding: 8px; }
   .pr .costkey { margin: 0 0 2px; }
   .pr .flatkey { margin-top: 8px; }
-  .mat .state { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; margin-top: 8px; }
+  .mat .state { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; }
   .mat .state.todo { color: var(--warn-ink); background: var(--warn-bg); }
   .mat .state.ok { color: var(--ok-ink); background: var(--ok-bg); }
   .mat .state.no { color: var(--err-ink); background: var(--err-bg); }
-  .task { display: grid; grid-template-columns: 1fr 76px 40px; gap: 6px; align-items: center; margin-top: 6px; }
+  .task { display: grid; grid-template-columns: minmax(0, 1fr) 62px 34px; gap: 5px; align-items: center; margin-top: 5px; } .task input { padding: 8px; font-size: 15px; }
   .cands { margin-top: 6px; }
   .choice.pick { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
   .choice.bid { margin-top: 10px; background: var(--card); font-size: 14px; align-items: center; }
@@ -226,7 +240,7 @@
   </div>
 
   <div class="sub">
-    <label for="pNote">Private notes (office only, never on the estimate)</label>
+    <div class="labrow"><label for="pNote">Private notes (office only, never on the estimate)</label><button class="cpy" id="pNoteCopy" type="button">Copy</button></div>
     <div class="row">
       <textarea id="pNote" class="short" placeholder="Anything the office should know: what to verify, pricing doubts, access."></textarea>
       <button class="micsm" id="pNoteMic" aria-label="Talk a private note">🎤</button>
@@ -404,6 +418,12 @@
   function bareTitle(t) { return String(t || "").replace(/\s*\((?:gr|golden rule|ho|h\/o|homeowner|home owner|customer|labor)[^)]*\)\s*$/i, "").trim(); }
   function fullTitle(t, supply) { return (bareTitle(t) || "Proposed work") + " (" + (SUPPLY[supply] || SUPPLY.GR) + ")"; }
   function labeled(parent, text, node) { var l = el("label", null, text); parent.appendChild(l); parent.appendChild(node); return node; }
+  // The same, with a Copy button beside the label: one tap puts that box on the clipboard for pasting into HCP (TJ, Dec 16 2026).
+  function copyable(parent, text, node, what) {
+    var row = el("div", "labrow"), b = el("button", "cpy", "Copy"); b.type = "button"; b.setAttribute("aria-label", "Copy the " + what);
+    b.onclick = function () { copyText(node.value.trim(), b, "Copy"); };
+    row.appendChild(el("label", null, text)); row.appendChild(b); parent.appendChild(row); parent.appendChild(node); return node;
+  }
   function area(cls, value, placeholder) { var t = el("textarea", cls); t.value = value || ""; t.placeholder = placeholder || ""; return t; }
   function segOf(choices, value, onPick) {
     var seg = el("div", "seg"); seg.setAttribute("role", "group");
@@ -443,8 +463,8 @@
     function showTitle() { shows.textContent = ""; shows.appendChild(document.createTextNode("Shows as: ")); shows.appendChild(el("b", null, fullTitle(name.value, supply.value()))); }
     name.addEventListener("input", showTitle);
     w.appendChild(supply); w.appendChild(shows); showTitle();
-    labeled(w, "Description (the customer reads this)", area("desc odesc", o.description, "One short paragraph: the scope, then the testing."));
-    labeled(w, "Line items (one per line)", area("desc olines", (o.lines || []).join("\n"), "Short action lines, ending with test and cleanup."));
+    copyable(w, "Description (the customer reads this)", area("desc odesc", o.description, "One short paragraph: the scope, then the testing."), "description");
+    copyable(w, "Line items (one per line)", area("desc olines", (o.lines || []).join("\n"), "Short action lines, ending with test and cleanup."), "line items");
     labeled(w, "Condensed (one sentence)", area("short ocond", o.condensed, ""));
     labeled(w, "Conditions (only if they apply)", area("short oconds", o.conditions, "Disclaimers. Leave empty when none apply."));
     var acts = el("div", "acts");
@@ -531,7 +551,7 @@
   function qtyText(n) { return String(Math.round(Number(n) * 100) / 100); }
   function splitLines(v) { return String(v || "").split("\n").map(function (x) { return x.replace(/^[\s•*·-]+/, "").trim(); }).filter(Boolean); }
   function srcText(m) {
-    return m.src === "ws" ? "Weinstein #" + m.pn + (m.n ? ", ordered " + m.n + "x this year" : "") : m.allowance && m.src ? "allowance" : m.src === "est" ? "rough market, not Weinstein or price book" : m.src === "typed" ? "cost typed in" : "NO COST YET";
+    return m.src === "ws" ? "Weinstein #" + m.pn + (m.n ? ", ordered " + m.n + "x this year" : "") + (m.note ? ", " + m.note : "") : m.allowance && m.src ? "allowance" : m.src === "est" ? "rough market, not Weinstein or price book" : m.src === "typed" ? "cost typed in" : "NO COST YET";
   }
 
   // Used inside each option and on the "price it later" card. Nothing here touches the wording.
@@ -572,17 +592,20 @@
 
     // labor: tech hours by task
     root.appendChild(el("label", null, "Labor: tech hours by task"));
-    if (lab.said) root.appendChild(el("div", "hint costkey", "Hours as said on site."));
+    // where the hours came from, in the server's words. It only holds until someone changes the labor.
+    var basis = lab.basis || (lab.said ? "Hours as said on site." : ""), basisEl = el("div", "hint costkey", basis); root.appendChild(basisEl); show(basisEl, !!basis);
+    function ownHours() { if (basis) { basis = ""; show(basisEl, false); } }
     var tasks = el("div", "tasks"); root.appendChild(tasks);
     function taskRow(t) {
       t = t || {};
       var row = el("div", "task");
       var name = el("input"); name.className = "tname"; name.value = t.task || ""; name.placeholder = "Task (e.g. Remove existing heater)"; name.autocomplete = "off";
       var hrs = el("input"); hrs.className = "thours"; hrs.inputMode = "decimal"; hrs.autocomplete = "off"; hrs.value = t.hours || ""; hrs.setAttribute("aria-label", "Tech hours"); hrs.placeholder = "hrs"; hrs.addEventListener("input", touched);
-      row.appendChild(name); row.appendChild(hrs); row.appendChild(xBtn("Remove this labor line", function () { row.remove(); touched(); }));
+      row.appendChild(name); row.appendChild(hrs); row.appendChild(xBtn("Remove this labor line", function () { row.remove(); ownHours(); touched(); }));
       // The travel line (30 minutes per tech, per visit) follows the crew size and the visits until someone types their own hours on it.
-      row._travel = t.travel === true; hrs.addEventListener("input", function () { row._travel = false; });
-      row._read = function () { var o = { task: name.value.trim() || "Labor", hours: Math.round((parseFloat(hrs.value) || 0) * 100) / 100 }; if (row._travel) o.travel = true; return o; };
+      row._travel = t.travel === true; hrs.addEventListener("input", function () { row._travel = false; ownHours(); });
+      row._fill = t.fill === true;                                  // the round up to the crew day on a day rate job
+      row._read = function () { var o = { task: name.value.trim() || "Labor", hours: Math.round((parseFloat(hrs.value) || 0) * 100) / 100 }; if (row._travel) o.travel = true; if (row._fill) o.fill = true; return o; };
       return row;
     }
     (lab.tasks || []).forEach(function (t) { tasks.appendChild(taskRow(t)); });
@@ -590,11 +613,10 @@
     addTask.onclick = function () { var r = taskRow({}); tasks.appendChild(r); if (!mode.value()) mode.querySelector('button[data-v="hours"]').click(); refresh(); r.querySelector(".tname").focus(); };
     root.appendChild(el("div")).appendChild(addTask);
     var calcLine = el("div", "calc"); root.appendChild(calcLine);
-    var crew = el("div", "nums");
-    crew.appendChild(num("Techs on the job", "ltechs", lab.techs || 1)); crew.appendChild(num("Visits", "lvisits", lab.visits || 1));
-    crew.appendChild(num("Hours if it goes well", "lgood", lab.good || "")); crew.appendChild(num("Hours if it goes badly", "lbad", lab.bad || ""));
+    var crew = el("div", "nums four");
+    crew.appendChild(num("Techs", "ltechs", lab.techs || 1)); crew.appendChild(num("Visits", "lvisits", lab.visits || 1));
+    crew.appendChild(num("Hrs if good", "lgood", lab.good || "")); crew.appendChild(num("Hrs if bad", "lbad", lab.bad || ""));
     root.appendChild(crew);
-    if ((lab.tasks || []).some(function (t) { return t.travel; })) root.appendChild(el("div", "hint", "Travel is its own labor line: " + Math.round((rates.travel || 0) * 60) + " minutes per tech for each visit. It follows the techs and visits above."));
     function syncTravel() {
       var techs = Math.max(1, Math.round(parseFloat(root.querySelector(".ltechs").value) || 1)), visits = Math.max(1, Math.round(parseFloat(root.querySelector(".lvisits").value) || 1));
       var want = Math.round((rates.travel || 0) * techs * visits * 100) / 100;
@@ -606,42 +628,49 @@
         [".lgood", ".lbad"].forEach(function (c) { var g = root.querySelector(c), v = parseFloat(g.value) || 0; if (v > 0) g.value = Math.round((v + d) * 100) / 100; });
       });
     }
-    [".ltechs", ".lvisits"].forEach(function (c) { root.querySelector(c).addEventListener("input", function () { syncTravel(); touched(); }); });
+    [".ltechs", ".lvisits"].forEach(function (c) { root.querySelector(c).addEventListener("input", function () { ownHours(); syncTravel(); touched(); }); });
     var why = lab.why || "";
 
     // materials: what we pay, from the Weinstein order history where the part is in it
     root.appendChild(el("label", null, "Materials"));
-    root.appendChild(el("div", "hint costkey", "Cost each is what we pay before tax: what we last paid Weinstein when the part is in this year's orders, otherwise a rough market number. Sales tax (" + qtyText(rates.tax * 100) + "%) and markup are added in the total."));
+    var mhead = el("div", "mathead"); ["Part", "Qty", "Cost each", ""].forEach(function (t) { mhead.appendChild(el("span", null, t)); }); root.appendChild(mhead);
     var mats = el("div", "mats"); root.appendChild(mats);
     var none = el("div", "hint", "No materials on this job yet."); root.appendChild(none);
     function matRow(m) {
       m = m || {};
-      var row = el("div", "mat"), st = { pn: m.pn || "", book: m.book || "", src: m.src || "", n: m.n || 0, last: m.last || "", unit: m.unit || "ea", allowance: !!m.allowance, said: m.said || "" };
+      var row = el("div", "mat"), st = { pn: m.pn || "", book: m.book || "", src: m.src || "", n: m.n || 0, last: m.last || "", unit: m.unit || "ea", allowance: !!m.allowance, said: m.said || "", note: m.note || "" };
+      // one row: the part, how many, what one costs us (before tax)
       var top = el("div", "top");
       var name = el("input"); name.className = "mname"; name.value = m.name || ""; name.placeholder = "Material (e.g. 3/4 press ball valve)"; name.autocomplete = "off";
+      if (m.said && m.said !== m.name) name.title = "Said: “" + m.said + "”";
       var qty = el("input"); qty.className = "mqty"; qty.inputMode = "decimal"; qty.value = m.qty || 1; qty.setAttribute("aria-label", "Quantity"); qty.addEventListener("input", touched);
-      top.appendChild(name); top.appendChild(qty); top.appendChild(xBtn("Remove material", function () { row.remove(); touched(); })); row.appendChild(top);
-      if (m.said && m.said !== m.name) row.appendChild(el("div", "said", "Said: “" + m.said + "”"));
-      var book = el("div", "said"); row.appendChild(book);
-      var costBox = el("div"), costLab = el("label"), costIn = el("input");
-      costIn.className = "mcost"; costIn.inputMode = "decimal"; costIn.autocomplete = "off"; costIn.value = m.cost > 0 ? (m.cost / 100).toFixed(2) : "";
-      costBox.appendChild(costLab); costBox.appendChild(costIn); row.appendChild(costBox);
+      var costIn = el("input"); costIn.className = "mcost"; costIn.inputMode = "decimal"; costIn.autocomplete = "off"; costIn.placeholder = "cost"; costIn.value = m.cost > 0 ? (m.cost / 100).toFixed(2) : "";
+      top.appendChild(name); top.appendChild(qty); top.appendChild(costIn); top.appendChild(xBtn("Remove material", function () { row.remove(); touched(); })); row.appendChild(top);
       // a cost typed over the top is the user's own number: it no longer claims to be a Weinstein or a rough market cost
-      costIn.addEventListener("input", function () { st.src = cents(costIn.value) > 0 ? "typed" : ""; st.pn = ""; st.book = ""; st.n = 0; st.allowance = false; setState(); touched(); });
-      var state = el("span", "state"); row.appendChild(state);
-      var tot = el("div", "mtot"); row.appendChild(tot);
+      costIn.addEventListener("input", function () { st.src = cents(costIn.value) > 0 ? "typed" : ""; st.pn = ""; st.book = ""; st.n = 0; st.note = ""; st.allowance = false; setState(); touched(); });
+      // next row: where the cost is from, the line total, and the way to another part
+      var line = el("div", "mline"), state = el("span", "state"), tot = el("span", "mtot"), swap = el("button", "lnk", "Change"); swap.type = "button"; swap.setAttribute("aria-label", "Change part");
+      line.appendChild(state); line.appendChild(swap); line.appendChild(tot); row.appendChild(line);
+      var book = el("div", "said"); row.appendChild(book);
       var cands = el("div", "cands hidden"), list = el("div"); cands.appendChild(list);
-      function use(c) { st.pn = c.pn; st.book = c.name; st.src = "ws"; st.n = c.n || 0; st.last = c.last || ""; st.unit = c.unit || "ea"; st.allowance = false; costIn.value = (c.cost / 100).toFixed(2); show(cands, false); setState(); touched(); }
+      function use(c) {
+        st.note = "";
+        if (st.unit === "ft" && c.unit === "ea" && c.coil) {         // feet of pipe, sold by the coil: whole coils
+          var ft = parseFloat(qty.value) || 1, n = Math.max(1, Math.ceil(ft / c.coil - 1e-9));
+          qty.value = n; st.note = (n === 1 ? "one" : n) + " " + c.coil + " ft coil" + (n === 1 ? "" : "s") + " for " + qtyText(ft) + " ft";
+        }
+        st.pn = c.pn; st.book = c.name; st.src = "ws"; st.n = c.n || 0; st.last = c.last || ""; st.unit = c.unit || "ea"; st.allowance = false; costIn.value = (c.cost / 100).toFixed(2); show(cands, false); setState(); touched();
+      }
       function fill(found, searched) {
         list.innerHTML = "";
         (found || []).forEach(function (c) {
           var b = el("button", "choice pick", c.name); b.type = "button";
-          b.appendChild(el("small", "costs", money(c.cost) + (c.unit && c.unit !== "ea" ? " per " + c.unit : " each") + " · ordered " + (c.n || 0) + "× this year" + (c.last ? " · last " + c.last : "")));
+          b.appendChild(el("small", "costs", money(c.cost) + (c.unit && c.unit !== "ea" ? " per " + c.unit : c.coil ? " per " + c.coil + " ft coil" : " each") + " · ordered " + (c.n || 0) + "× this year" + (c.last ? " · last " + c.last : "")));
           b.appendChild(el("small", null, "#" + c.pn));
           b.onclick = function () { use(c); };
           list.appendChild(b);
         });
-        if (!(found || []).length) list.appendChild(el("div", "said", searched ? "Nothing like it in this year's Weinstein orders. Type what it costs, or leave the rough number." : "No close match was found. Search by another name, or type what it costs."));
+        if (!(found || []).length) list.appendChild(el("div", "hint", searched ? "Nothing like it in this year's Weinstein orders. Type what it costs, or leave the rough number." : "No close match was found. Search by another name, or type what it costs."));
       }
       fill(m.candidates || [], false);
       var search = el("button", "btn sm", "Search Weinstein orders by the name above"); search.type = "button"; search.style.marginTop = "6px";
@@ -651,32 +680,31 @@
         api("material", { q: q }, { timeout: 60000 }).then(function (r) { search.disabled = false; search.textContent = "Search Weinstein orders by the name above"; if (r.ok) fill(r.candidates || [], true); else alert(r.error); });
       };
       cands.appendChild(search);
-      var swap = el("button", "btn sm", "Change part"); swap.type = "button"; swap.style.marginTop = "8px";
       swap.onclick = function () { show(cands, cands.classList.contains("hidden")); };
-      row.appendChild(el("div")).appendChild(swap); row.appendChild(cands);
+      row.appendChild(cands);
       function setState() {
-        var per = st.unit && st.unit !== "ea" ? "per " + st.unit : "each";
-        costLab.textContent = "Cost " + per + " ($), before tax";
         state.className = "state " + (st.src === "ws" || st.src === "typed" ? "ok" : st.src === "est" ? "todo" : "no");
-        state.textContent = st.src === "ws" ? "✓ Weinstein #" + st.pn + " · ordered " + st.n + "× this year" + (st.last ? " · last " + st.last : "")
-                          : st.src === "est" ? (st.allowance ? "Allowance" : "Rough market, not Weinstein or price book") : st.src === "typed" ? "✓ Cost typed in" : "No cost yet";
+        state.textContent = st.src === "ws" ? "✓ Weinstein · " + st.n + "×/yr"
+                          : st.src === "est" ? (st.allowance ? "Allowance" : "Rough market") : st.src === "typed" ? "✓ Cost typed in" : "No cost yet";
         var typed = name.value.trim().toLowerCase();                 // the Weinstein description, unless the name above already is it
-        book.textContent = st.src === "ws" && st.book && (!typed || st.book.toLowerCase().indexOf(typed) !== 0) ? st.book : "";
+        var desc = st.src === "ws" && st.book && (!typed || st.book.toLowerCase().indexOf(typed) !== 0) ? st.book : "";
+        book.textContent = [st.note, st.src === "ws" ? "#" + st.pn + (st.last ? ", last " + st.last : "") : "", desc].filter(Boolean).join(" · "); book.title = book.textContent; show(book, !!book.textContent);
       }
       setState();
       row._read = function () {
         var c = cents(costIn.value);
-        return { said: st.said, name: name.value.trim(), qty: parseFloat(qty.value) || 1, unit: st.unit, pn: st.pn, book: st.book, cost: c, src: c > 0 ? (st.src || "typed") : "", n: st.n, last: st.last, allowance: st.allowance };
+        return { said: st.said, name: name.value.trim(), qty: parseFloat(qty.value) || 1, unit: st.unit, pn: st.pn, book: st.book, cost: c, src: c > 0 ? (st.src || "typed") : "", n: st.n, last: st.last, allowance: st.allowance, note: st.note };
       };
       row._sum = function (markup) {
         var r = row._read();
         if (!(r.cost > 0)) { tot.textContent = ""; return; }
-        var base = r.cost * r.qty;
-        tot.textContent = "Qty " + qtyText(r.qty) + (r.unit !== "ea" ? " " + r.unit : "") + ": " + money(Math.round(base)) + " · with tax " + money(Math.round(base * (1 + rates.tax))) + " · sells for " + money(Math.round(base * (1 + rates.tax) * (1 + markup)));
+        var base = r.cost * r.qty, per = r.unit !== "ea" || r.qty !== 1;
+        tot.textContent = (per ? qtyText(r.qty) + (r.unit !== "ea" ? " " + r.unit : "") + " = " + money(Math.round(base)) + " · " : "") + "sells " + money(Math.round(base * (1 + rates.tax) * (1 + markup)));
       };
       return row;
     }
     (data.materials || []).forEach(function (m) { mats.appendChild(matRow(m)); });
+    root.appendChild(el("div", "hint", "Cost each is before tax: what we last paid Weinstein when the part is in this year's orders, otherwise a rough market number. Tax (" + qtyText(rates.tax * 100) + "%) and markup are in the sells figure."));
     var add = el("button", "btn sm", "+ Add material"); add.type = "button"; add.style.marginTop = "8px";
     add.onclick = function () { var r = matRow({}); mats.appendChild(r); refresh(); r.querySelector(".mname").focus(); };
     root.appendChild(el("div")).appendChild(add);
@@ -696,9 +724,11 @@
       top.appendChild(name); top.appendChild(days); top.appendChild(xBtn("Remove this line", function () { row.remove(); touched(); })); row.appendChild(top);
       var kind = el("select"); kind.className = "ekind";
       [["excavator", "Our excavator (John Deere 26P)"], ["rental", "Rental"], ["other", "Other outside cost"]].forEach(function (k) { var o = el("option", null, k[1]); o.value = k[0]; kind.appendChild(o); });
-      kind.value = e.kind === "excavator" || e.kind === "rental" ? e.kind : "other"; kind.style.marginTop = "6px"; row.appendChild(kind);
-      var costBox = num("Our cost per day ($)", "ecost", e.kind !== "excavator" && e.cost > 0 ? (e.cost / 100).toFixed(2) : ""); row.appendChild(costBox);
-      var tot = el("div", "mtot"); row.appendChild(tot);
+      kind.value = e.kind === "excavator" || e.kind === "rental" ? e.kind : "other";
+      var eqline = el("div", "eqline"); eqline.appendChild(kind);
+      var costBox = el("div"), ecost = el("input"); ecost.className = "ecost"; ecost.inputMode = "decimal"; ecost.autocomplete = "off"; ecost.placeholder = "cost per day"; ecost.setAttribute("aria-label", "Our cost per day ($)");
+      ecost.value = e.kind !== "excavator" && e.cost > 0 ? (e.cost / 100).toFixed(2) : ""; ecost.addEventListener("input", touched); costBox.appendChild(ecost); eqline.appendChild(costBox); row.appendChild(eqline);
+      var tot = el("div", "mtot"); tot.style.marginTop = "4px"; row.appendChild(tot);
       kind.onchange = function () { if (kind.value === "excavator" && !name.value.trim()) name.value = "Excavator (John Deere 26P)"; touched(); };
       row._read = function () {
         var k = kind.value, c = k === "excavator" ? rates.excavator_cost : cents(costBox.querySelector("input").value);
@@ -719,16 +749,20 @@
     var book = el("div", "hint bookline"); root.appendChild(book);
 
     // internal notes the estimate carries: never on the customer's side
-    function notes(label, cls, value, ph) { var t = area("short " + cls, (value || []).join("\n"), ph); labeled(root, label, t); t.addEventListener("input", function () { if (onTouch) onTouch(); }); return t; }
+    var more = el("details", "more"), moreSum = el("summary"); more.appendChild(moreSum); root.appendChild(more);
+    function notes(label, cls, value, ph) { var t = area("short " + cls, (value || []).join("\n"), ph); labeled(more, label, t); t.addEventListener("input", function () { if (onTouch) onTouch(); moreLabel(); }); return t; }
     var openT = notes("Open items (questions that move the price, one per line)", "oopen", data.open_items, "None.");
     var swingT = notes("Swing items and exclusions (one per line)", "oswing", data.swing, "None.");
     var codeT = notes("Code issues (one per line, with the section)", "ocode", data.code, "None.");
+    function moreLabel() { var n = [openT, swingT, codeT].map(function (t) { return splitLines(t.value).length; }); moreSum.textContent = "Open items (" + n[0] + ") · swing items (" + n[1] + ") · code issues (" + n[2] + ")"; }
+    moreLabel(); if (n0(codeT)) more.open = true;
+    function n0(t) { return splitLines(t.value).length; }
 
     function read() {
       var m = mode.value();
       var labor = { mode: "", tasks: [].map.call(tasks.children, function (r) { return r._read(); }).filter(function (t) { return t.hours > 0; }),
                     techs: Math.max(1, Math.round(parseFloat(root.querySelector(".ltechs").value) || 1)), visits: Math.max(1, Math.round(parseFloat(root.querySelector(".lvisits").value) || 1)),
-                    flat: 0, cost: 0, service: "", good: 0, bad: 0, why: why, said: lab.said === true };
+                    flat: 0, cost: 0, service: "", good: 0, bad: 0, why: why, said: lab.said === true, basis: basis };
       var th = techHours(labor), good = parseFloat(root.querySelector(".lgood").value) || 0, bad = parseFloat(root.querySelector(".lbad").value) || 0;
       labor.good = good > 0 && good <= th ? good : 0; labor.bad = bad >= th && th > 0 ? bad : 0;
       if (m === "flat" && cents(flatIn.value) > 0) { labor.mode = "flat"; labor.flat = cents(flatIn.value); labor.cost = flatCost; labor.service = flatName; }
@@ -837,6 +871,7 @@
       if (s.margin != null && s.sell > 0 && s.margin + 1e-9 < R.floor) out.push(""), out.push("⚠️ The held price is under the floor: " + money(roundUp(s.floor)) + " clears it.");
       if (s.th > 0) {
         out.push(""); out.push("### Labor build up (" + p.labor.techs + " tech" + (p.labor.techs > 1 ? "s" : "") + ", " + p.labor.visits + " visit" + (p.labor.visits > 1 ? "s" : "") + (p.labor.said ? ", hours as said on site" : "") + ")");
+        if (p.labor.basis) { out.push(p.labor.basis); out.push(""); }
         p.labor.tasks.forEach(function (t) { out.push("- " + qtyText(t.hours) + " hr: " + t.task); });
         out.push("- Total " + qtyText(s.th) + " tech hours" + (s.th >= R.day_hours ? " (" + qtyText(s.th / R.day_hours) + " man days)" : ""));
       }
@@ -932,6 +967,7 @@
     recent(opts.map(function (o) { return o.full + " " + money(o.s.sell); }).join(" · "));
     $("propWrap").scrollIntoView({ behavior: "smooth", block: "center" });
   };
+  $("pNoteCopy").onclick = function () { copyText($("pNote").value.trim(), $("pNoteCopy"), "Copy"); };
   $("copyBreak").onclick = function () { copyText(breakdownText(), $("copyBreak"), "Copy internal breakdown"); };
   $("copyProp").onclick = function () { copyText($("proposal").value, $("copyProp"), "Copy proposal"); };
   $("options").addEventListener("input", unapprove); $("options").addEventListener("change", unapprove); $("options").addEventListener("click", function (e) { if (e.target && e.target.closest && e.target.closest("button.x, button.pick, .seg button")) setTimeout(unapprove, 0); });

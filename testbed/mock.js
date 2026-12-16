@@ -160,7 +160,7 @@ const handlers = {
           description: "Golden Rule will remove the existing toilet and install a new Kohler Highline toilet. All connections are tested for leaks.",
           lines: ["Remove and dispose of existing toilet", "Install new wax ring and closet bolts", "Set new Kohler Highline toilet", "Test and cleanup"], condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "",
           addons: ["Flange repair", "Angle stop replacement"], services: [{ uuid: "s1", name: "Toilet Installation (GR Supplied)", price: 62500, cost: 21000 }],
-          labor: { mode: "hours", techs: 1, visits: 1, flat: 0, cost: 0, service: "", good: TRAVEL ? 2 : 1.5, bad: TRAVEL ? 3.5 : 3, why: "flange repair", said: false,
+          labor: { mode: "hours", techs: 1, visits: 1, flat: 0, cost: 0, service: "", good: TRAVEL ? 2 : 1.5, bad: TRAVEL ? 3.5 : 3, why: "flange repair", said: false, basis: "Built up task by task: 2 tech hours on site" + (TRAVEL ? ", plus travel." : "."),
                    tasks: [{ task: "Remove and haul away the existing toilet", hours: 0.5 }, { task: "Set the new toilet, stop and supply", hours: 1 }, { task: "Test and clean up", hours: 0.5 }]
                      .concat(TRAVEL ? [{ task: "Travel (30 min per tech, per visit)", hours: 0.5, travel: true }] : []) },
           materials: [part(TOILET, "kohler highline", TOILET.name), part(WAX, "wax ring", "wax ring"), part(STOP, "a stop", "1/2 angle stop", [STOP, STOP2]),
