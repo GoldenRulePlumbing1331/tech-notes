@@ -1,0 +1,5 @@
+# What we pay our supplier is not kept in this public repo. Build it with apps-script/build_weinstein_costs.py and paste it into the HCP Estimate script project.
+apps-script/weinstein_costs.gs
+apps-script/weinstein_costs.json
+weinstein_costs.gs
+weinstein_costs.json

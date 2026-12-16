@@ -70,11 +70,115 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   const apply = JSON.parse(log.filter(l => l.key === "dispatch" && /"action":"apply"/.test(l.body)).pop().body);
   ok("dispatch: apply payload", apply.job_id === "job_49370" && apply.change.employee_ids.join() === "e2" && apply.change.time === "13:00");
 
-  // ---- Estimate: write it up → confirm materials → save with no prices, save with prices, price one from the list ----
+  // ---- Estimate, as it runs for now (saving to HCP switched off): write it up → the takeoff and the price → correct it → breakdown and proposal ----
   const lastEst = action => JSON.parse(log.filter(l => l.key === "estimate" && new RegExp('"action":"' + action + '"').test(l.body) && !/"tool":"history"/.test(l.body)).pop().body);
-  const dictate = async () => { await page.fill("#heard", "John Doe 12 Main St swap the toilet for a Kohler Highline we supply it wax ring a stop and a disposal two hours"); await page.click("#lookup"); await page.waitForTimeout(700); };
+  const sentEst = action => log.filter(l => l.key === "estimate" && new RegExp('"action":"' + action + '"').test(l.body) && !/"tool":"history"/.test(l.body)).length;
+  const dictate = async () => { await page.fill("#heard", "John Doe 12 Main St swap the toilet for a Kohler Highline we supply it wax ring a stop and a disposal"); await page.click("#lookup"); await page.waitForTimeout(700); };
+  await page.addInitScript(() => { try { Object.defineProperty(navigator, "clipboard", { value: { writeText: t => { window.__clip = t; return Promise.resolve(); } }, configurable: true }); } catch (e) {} });
+  const clip = () => page.evaluate(() => window.__clip || "");
+  const sum = () => txt("#options .margin");
   await page.goto(U("estimate.html")); await page.waitForTimeout(700);
-  ok("estimate: estimator defaults to me", (await page.inputValue("#jEmp")) === "e1");
+  ok("estimate: opens with no customer lookup, no needs pricing list and no save button", !(await vis("#custMode")) && !(await vis("#needCard")) && !(await vis("#submit")) && /Nothing is sent to Housecall Pro/.test(await txt("#modeHint")) && /1948 parts from Weinstein orders 2026-01-02 to 2026-12-14/.test(await txt("#modeHint")), await txt("#modeHint"));
+  await dictate();
+  ok("estimate: the write-up comes back with the customer and address as plain fields", await vis("#confirmCard") && await vis("#custPlain") && !(await vis("#custNew")) && !(await vis("#matchCard")) && (await page.inputValue("#pName")) === "John Doe" && (await page.inputValue("#pAddr")) === "12 Main St, West Chester, PA" && !(await vis("#submit")) && !(await vis("#saveWrap")) && !(await vis("#estDetails")));
+  ok("estimate: write-up block with the supply source in the title", (await page.locator("#options .opt").count()) === 1 && (await txt("#options .shows")) === "Shows as: Kohler Highline Toilet Installation (GR Supplied)" && /tested for leaks/.test(await page.inputValue("#options .odesc")) && (await page.inputValue("#options .olines")).split("\n").length === 4 && /Kohler/.test(await page.inputValue("#options .ocond")), await txt("#options .shows"));
+  await page.click('#options .supply button[data-v="HO"]');
+  ok("estimate: HO Supplied changes how the title shows", (await txt("#options .shows")) === "Shows as: Kohler Highline Toilet Installation (HO Supplied)");
+  await page.click('#options .supply button[data-v="GR"]');
+  ok("estimate: private notes are in their own box, not in the wording", (await page.inputValue("#pNote")) === "Flange looked rough." && !/Flange/.test(await page.inputValue("#options .odesc") + await page.inputValue("#options .olines")));
+  ok("estimate: labor is built up by task, in tech hours", (await page.locator("#options .task").count()) === 3 && (await page.inputValue("#options .task >> nth=1 >> .tname")) === "Set the new toilet, stop and supply" && (await page.inputValue("#options .task >> nth=1 >> .thours")) === "1" && /2 tech hours × \$150\.00 = \$300\.00 · costs us \$200\.00/.test(await txt("#options .calc")) && (await page.inputValue("#options .lgood")) === "1.5" && (await page.inputValue("#options .lbad")) === "3", await txt("#options .calc"));
+  ok("estimate: every material comes costed, and says where the cost is from", (await page.locator("#options .mat").count()) === 5 && /✓ Weinstein #100017 · ordered 36× this year · last 12\/01/.test(await txt("#options .mat >> nth=0 >> .state")) && (await page.inputValue("#options .mat >> nth=2 >> .mcost")) === "6.20" && /EVERFLOW 81512C-NL/.test(await txt("#options .mat >> nth=2")) && /Rough market, not Weinstein or price book/.test(await txt("#options .mat >> nth=3 >> .state")) && /Allowance/.test(await txt("#options .mat >> nth=4 >> .state")) && /Qty 1: \$6\.20 · with tax \$6\.60 · sells for \$8\.25/.test(await txt("#options .mat >> nth=2 >> .mtot")), await txt("#options .mat >> nth=2"));
+  ok("estimate: the price is worked out: labor, materials with tax and markup, cost and margin", /Labor: 2 tech hr · cost \$200\.00 · sell \$300\.00/.test(await sum()) && /Materials: cost \$449\.20 \+ tax = \$478\.40 · sell \$598\.00 \(25% markup\)/.test(await sum()) && /Built up \$898\.00 · cost \$678\.40 · margin 24\.5%/.test(await sum()), await sum());
+  ok("estimate: built up under the 30% floor is said, and the recommended lump sum clears it", /Built up is under the 30% floor\. \$969\.15 clears it \(cost ÷ 0\.70\)/.test(await sum()) && /RECOMMENDED \$975\.00 · margin 30\.4% \(rounded up to the next 25 or 75\)/.test(await sum()) && /margin good/.test(await page.getAttribute("#options .margin", "class")), await sum());
+  ok("estimate: bracket and what is still rough are shown; the flat rate book's price sits next to it", /Bracket at \$975\.00: good 1\.5 hr → 35\.5% · as priced 2 hr → 30\.4% · bad 3 hr → 20\.2% \(flange repair\)/.test(await sum()) && /1 material is on a rough market number, not Weinstein or price book/.test(await sum()) && /Flat rate book: Toilet Installation \(GR Supplied\) \$625\.00/.test(await txt("#options .bookline")), await sum());
+  ok("estimate: open items and swing items are there for the office", /Is the flange cast iron or PVC\?/.test(await page.inputValue("#options .oopen")) && (await page.inputValue("#options .oswing")).split("\n").length === 2 && (await page.inputValue("#options .ocode")) === "");
+  await page.click("#options .acts button >> nth=0"); await page.waitForTimeout(300);
+  ok("estimate: Rewrite wording changes the wording only", /^Polished\. Golden Rule/.test(await page.inputValue("#options .odesc")) && (await page.locator("#options .mat").count()) === 5 && (await page.locator("#options .task").count()) === 3);
+  // corrections: swap a part, type a real cost, change the hours
+  await page.click('#options .mat >> nth=2 >> button:has-text("Change part")');
+  ok("estimate: Change part lists the similar parts with what we pay and how often we order them", (await page.locator("#options .mat >> nth=2 >> .pick").count()) === 2 && /\$10\.00 each · ordered 10× this year · last 11\/20/.test(await txt("#options .mat >> nth=2 >> .pick >> nth=1")));
+  await page.click("#options .mat >> nth=2 >> .pick >> nth=1");
+  ok("estimate: picking another part takes its cost and source", (await page.inputValue("#options .mat >> nth=2 >> .mcost")) === "10.00" && /✓ Weinstein #100009 · ordered 10× this year/.test(await txt("#options .mat >> nth=2 >> .state")) && !(await page.locator("#options .mat >> nth=2 >> .cands").isVisible()));
+  await page.fill("#options .mat >> nth=3 >> .mcost", "150");
+  ok("estimate: a cost typed in replaces the rough market number and says so", /✓ Cost typed in/.test(await txt("#options .mat >> nth=3 >> .state")) && !/rough market/.test(await sum()), await sum());
+  await page.fill("#options .mat >> nth=3 >> .mcost", "");
+  ok("estimate: a material with no cost is flagged, not guessed", /No cost yet/.test(await txt("#options .mat >> nth=3 >> .state")) && /1 material has no cost yet/.test(await sum()));
+  await page.click('#options .mat >> nth=3 >> button.x');
+  await page.fill("#options .task >> nth=1 >> .thours", "3");
+  // labor 4 hr: 600 / 400. materials 200 + 3 + 10 + 10 = 223.00 → 237.50 with tax → 296.87 sell (237.495 and 296.86875 before rounding)
+  ok("estimate: changing the hours re-works the price", /4 tech hours × \$150\.00 = \$600\.00/.test(await txt("#options .calc")) && /Built up \$896\.8\d · cost \$637\.\d\d/.test(await sum()) && /RECOMMENDED \$925\.00/.test(await sum()), await sum());
+  await page.click('#options .pr .seg button:has-text("Flat price")'); await page.fill("#options .lflat", "610");
+  ok("estimate: a flat price is the job price as typed; the build up gives its cost and margin and what clears the floor", /JOB PRICE \$610\.00 \(flat\) · margin -?\d+\.\d%/.test(await sum()) && /\(not added to the flat price\)/.test(await sum()) && /Built up it would be \$925\.00/.test(await sum()) && /is under the 30% floor\. \$925\.00 clears it/.test(await sum()) && /margin low/.test(await page.getAttribute("#options .margin", "class")) && /whole job price/.test(await txt("#options .flatkey")), await sum());
+  await page.selectOption("#options .lsvc", "s1");
+  ok("estimate: a flat rate book item fills the price", (await page.inputValue("#options .lflat")) === "625.00" && /JOB PRICE \$625\.00 \(flat, price book: Toilet Installation \(GR Supplied\)\)/.test(await sum()));
+  await page.click('#options .pr .seg button:has-text("Built up")');
+  await page.click('#options button:has-text("+ Add equipment or outside cost")'); await page.fill("#options .ename", "Jackhammer rental"); await page.selectOption("#options .ekind", "rental"); await page.fill("#options .ecost", "70");
+  ok("estimate: a rental is billed at cost ÷ 0.70; our excavator at its day rate", /1 day: billed \$100\.00 \(cost ÷ 0\.70\)/.test(await txt("#options .eqs .mtot")) && /Equipment: cost \$70\.00 · sell \$100\.00/.test(await sum()), await txt("#options .eqs .mtot"));
+  await page.selectOption("#options .ekind", "excavator");
+  ok("estimate: the excavator is $1,000 a day", /1 day: billed \$1,000\.00 \(\$1,000\.00 a day; costs us \$700\.00 a day\)/.test(await txt("#options .eqs .mtot")) && !(await page.locator("#options .ecost").isVisible()), await txt("#options .eqs .mtot"));
+  await page.click("#options .eqs button.x");
+  await page.fill("#options .task >> nth=1 >> .thours", "1");
+  // the two things it gives back
+  await page.click("#copyBreak"); await page.waitForTimeout(200);
+  let bd = await clip();
+  ok("estimate: internal breakdown: header, scope as given, pricing table", /^# Internal estimate: Kohler Highline Toilet Installation \(GR Supplied\)\n/.test(bd) && /Customer: John Doe · Address: 12 Main St, West Chester, PA/.test(bd) && /Status: draft, waiting on approval/.test(bd) && /Pricing basis: labor \$150\.00\/hr per tech \(\$1,200\.00 per man day\), labor cost \$100\.00\/hr · materials at cost \+ 6\.5% tax \+ 25% markup · margin floor 30% \(cost ÷ 0\.70\) · permit fees not included/.test(bd) && /## Scope as given\n> John Doe 12 Main St swap the toilet/.test(bd) && /\| Labor \(2 tech hr\) \| \$200\.00 \| \$300\.00 \| 33\.3% \|/.test(bd) && /\| \*\*Recommended lump sum\*\* \| \$[\d.,]+ \| \*\*\$[\d.,]+\*\* \| \d+\.\d% \|/.test(bd), bd.slice(0, 900));
+  ok("estimate: internal breakdown: labor by task, bracket, materials with their source, open items, swing items, permit", /### Labor build up \(1 tech, 1 visit\)\n- 0\.5 hr: Remove and haul away the existing toilet/.test(bd) && /### Bracket \(price held at \$[\d.,]+\)\n\| Scenario \| Tech hours \| Cost \| Margin \|/.test(bd) && /\| Bad \(flange repair\) \| 3 \|/.test(bd) && /\| 1 \| KOHLER 26077-0 [^|]+\| \$200\.00 \| \$200\.00 \| Weinstein #100017, ordered 36x this year \|/.test(bd) && /\| 1 \| Consumables and small fittings \| \$10\.00 \| \$10\.00 \| allowance \|/.test(bd) && /### Open items\n1\. Is the flange cast iron or PVC\?/.test(bd) && /### Swing items and exclusions\n- Priced on a sound flange\n- A seized stop is extra\n- Permit fees are never included in the price\./.test(bd) && /## Office notes\n- Flange looked rough\./.test(bd), bd.slice(900));
+  ok("estimate: no proposal until the price is approved", !(await vis("#propWrap")) && /^Approve \$[\d,.]+ and write the proposal$/.test(await txt("#approve")), await txt("#approve"));
+  await page.click("#approve"); await page.waitForTimeout(300);
+  const prop = await page.inputValue("#proposal"), price = (await txt("#approve")).match(/\$[\d,.]+/)[0];
+  ok("estimate: proposal: title in caps, address, scope with crew and visits, what's included, one total", await vis("#propWrap") && prop.indexOf("KOHLER HIGHLINE TOILET INSTALLATION (GR SUPPLIED)\n12 Main St, West Chester, PA\n\nScope of Work\nPolished. Golden Rule will remove the existing toilet") === 0 && /The work will be done by one technician in one visit\.\n\nIncluded\n• Remove and dispose of existing toilet\n• Install new wax ring and closet bolts\n• Set new Kohler Highline toilet\n• Test and cleanup\n\nTOTAL: \$\d/.test(prop) && prop.indexOf("TOTAL: " + price + "\n") !== -1, prop.slice(0, 500));
+  ok("estimate: proposal: exclusions, payment terms and the sign off, word for word", /Exclusions & Assumptions\n• Work by others is not included\. Golden Rule does not do drywall, finish, electrical or trenchless work\.\n• Anything supplied by the owner remains the owner's responsibility[^\n]+\n• Concealed conditions found once the work is opened up will be quoted before any extra work is done\.\n/.test(prop) && /• Permit fees are not included\.\n\nPayment Terms\n50% deposit due at acceptance, balance due upon completion\.\n\nThank you for the opportunity\. Please reach out with any questions\.\n\nTJ\nGolden Rule Plumbing & Contracting, LLC\n610-701-3371 \| goldenruleph\.com\nPA License #PA028840$/.test(prop), prop.slice(-520));
+  ok("estimate: proposal is a lump sum only: no hours, rates, costs, margin, supplier or internal notes", !/tech hour|\bhr\b|\$150|margin|Weinstein|cost \$|markup|Flange looked rough|open item|sound flange/i.test(prop) && (prop.match(/\$/g) || []).length === 1, prop);
+  ok("estimate: approving is recorded on the breakdown", /Approved at \$/.test(await txt("#approveMsg")) && await (async () => { await page.click("#copyBreak"); await page.waitForTimeout(150); return /Status: price approved \(\$[\d,.]+\)/.test(await clip()); })());
+  await page.click("#copyProp"); await page.waitForTimeout(150);
+  ok("estimate: Copy proposal copies exactly what is shown", (await clip()) === prop);
+  await page.fill("#options .task >> nth=0 >> .thours", "2"); await page.waitForTimeout(100);
+  ok("estimate: a change after approval takes the proposal back until it is approved again", !(await vis("#propWrap")) && /Approve it again/.test(await txt("#approveMsg")));
+  ok("estimate: nothing was saved to Housecall Pro", sentEst("create") === 0 && sentEst("photo") === 0 && sentEst("priceit") === 0 && sentEst("search") === 0);
+  // a second option, then start over
+  await page.click("#addOpt"); await page.fill("#options .opt >> nth=1 >> .oname", "Toilet Rebuild"); await page.fill("#options .opt >> nth=1 >> .odesc", "Rebuild the existing toilet. Tested for leaks."); await page.fill("#options .opt >> nth=1 >> .olines", "Replace fill valve and flapper\nTest and cleanup");
+  await page.click("#approve"); await page.waitForTimeout(200);
+  ok("estimate: an option with no price holds the approval and says which", /No price yet on: Toilet Rebuild \(GR Supplied\)/.test(await txt("#approveMsg")) && !(await vis("#propWrap")));
+  await page.click('#options .opt >> nth=1 >> .pr .seg button:has-text("Flat price")'); await page.fill("#options .opt >> nth=1 >> .lflat", "325");
+  await page.click("#approve"); await page.waitForTimeout(300);
+  ok("estimate: two options: each gets its own section and total, exclusions once", /^PLUMBING PROPOSAL\n12 Main St/.test(await page.inputValue("#proposal")) && /OPTION 1: KOHLER HIGHLINE TOILET INSTALLATION \(GR SUPPLIED\)\nScope of Work:/.test(await page.inputValue("#proposal")) && /OPTION 2: TOILET REBUILD \(GR SUPPLIED\)\nScope of Work:\nRebuild the existing toilet\. Tested for leaks\.\n\nIncluded:\n• Replace fill valve and flapper\n• Test and cleanup\n\nTOTAL: \$325\.00/.test(await page.inputValue("#proposal")) && ((await page.inputValue("#proposal")).match(/Exclusions & Assumptions/g) || []).length === 1, await page.inputValue("#proposal"));
+  // day rate work: a two tech crew for a full crew day with the excavator
+  await page.fill("#options .opt >> nth=0 >> .task >> nth=0 >> .thours", "14.5"); await page.fill("#options .opt >> nth=0 >> .ltechs", "2");
+  await page.click('#options .opt >> nth=0 >> button:has-text("+ Add equipment or outside cost")'); await page.selectOption("#options .opt >> nth=0 >> .ekind", "excavator");
+  ok("estimate: man days show at $1,200 each", /16 tech hours × \$150\.00 = \$2,400\.00 · costs us \$1,600\.00 · 2 man days at \$1,200\.00/.test(await txt("#options .opt >> nth=0 >> .calc")), await txt("#options .opt >> nth=0 >> .calc"));
+  await page.click("#approve"); await page.waitForTimeout(300);
+  ok("estimate: day rate work adds wait time and the price of another crew day to the proposal", /The work will be done by a crew of two technicians in one visit\./.test(await page.inputValue("#proposal")) && /• Wait time or a return trip caused by others is billed at \$150 per hour per technician\.\n• Each additional crew day, if one is needed for work outside this scope, is \$3,400\.\n• Permit fees are not included\./.test(await page.inputValue("#proposal")), await page.inputValue("#proposal"));
+  await page.click("#again"); await page.waitForTimeout(200);
+  ok("estimate: Start another estimate clears the page", (await page.inputValue("#heard")) === "" && !(await vis("#confirmCard")) && (await page.inputValue("#proposal")) === "");
+  // travel: its own labor line, 30 minutes per tech for each visit, and it follows the crew size and the visits
+  await page.fill("#heard", "toilet swap with travel"); await page.click("#lookup"); await page.waitForTimeout(700);
+  const hrsAt = n => page.inputValue("#options .task >> nth=" + n + " >> .thours");
+  ok("estimate: travel comes as its own labor line on top of the time on site", (await page.locator("#options .task").count()) === 4 && /^Travel \(30 min per tech, per visit\)$/.test(await page.inputValue("#options .task >> nth=3 >> .tname")) && (await hrsAt(3)) === "0.5" && /2\.5 tech hours × \$150\.00 = \$375\.00/.test(await txt("#options .calc")) && /30 minutes per tech for each visit/.test(await txt("#options .pr")), await txt("#options .calc"));
+  await page.fill("#options .ltechs", "2");
+  ok("estimate: a second tech doubles the travel, and the good and bad totals move with it", (await hrsAt(3)) === "1" && (await page.inputValue("#options .lgood")) === "2.5" && (await page.inputValue("#options .lbad")) === "4" && /3 tech hours/.test(await txt("#options .calc")), [await hrsAt(3), await page.inputValue("#options .lgood")]);
+  await page.fill("#options .lvisits", "2");
+  ok("estimate: a second visit doubles it again", (await hrsAt(3)) === "2" && (await page.inputValue("#options .lbad")) === "5");
+  await page.click("#copyBreak"); await page.waitForTimeout(150);
+  ok("estimate: the travel line is on the internal breakdown with the other tasks", /- 2 hr: Travel \(30 min per tech, per visit\)\n- Total 4 tech hours/.test(await clip()), (await clip()).slice(0, 1600));
+  await page.fill("#options .task >> nth=3 >> .thours", "0.75"); await page.fill("#options .ltechs", "3");
+  ok("estimate: travel hours someone typed are left alone", (await hrsAt(3)) === "0.75");
+  await page.click("#again");
+  // photos with saving off: read for the write-up, shown on the breakdown, attached nowhere
+  const PIC = { mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==", "base64") };
+  await page.goto(U("estimate.html")); await page.waitForTimeout(600);
+  ok("estimate photos: section shown before the write-up, and it doesn't promise HCP", await vis("#phSection") && /label, a data plate/.test(await txt("#phHint")) && !/HCP/.test(await txt("#phHint")));
+  await page.setInputFiles("#phFile", [Object.assign({ name: "label.png" }, PIC), Object.assign({ name: "setup.png" }, PIC)]); await page.waitForTimeout(500);
+  ok("estimate photos: two thumbnails, and it says what happens to them", (await page.locator("#phList .ph").count()) === 2 && /2 photos\. They are read for brand, model and size/.test(await txt("#phHint")) && !/HCP/.test(await txt("#phHint")));
+  await dictate();
+  let pp = lastEst("parse");
+  ok("estimate photos: small copies go with the write-up request", (pp.photos || []).length === 2 && pp.photos.every(x => x.mime === "image/jpeg" && x.data.length > 100));
+  await page.click("#copyBreak"); await page.waitForTimeout(150);
+  ok("estimate photos: what they show, including what wasn't mentioned, is on the breakdown and in the private notes", /From the photos: Kohler K-3658/.test(await page.inputValue("#pNote")) && !(await vis("#pbMsg")) && /What the photos show:\n- Kohler K-3658 tank label\n- Galvanized stub at the stop, not mentioned/.test(await clip()), await clip());
+
+  // ---- Estimate with saving to HCP switched back on: customer lookup, save with and without prices, price one from the list ----
+  state.hcpSave = true;
+  await page.goto(U("estimate.html")); await page.waitForTimeout(900);
+  ok("estimate (saving on): estimator defaults to me, and the lookup choices are back", (await page.inputValue("#jEmp")) === "e1" && await vis("#custMode"));
   ok("estimate: Needs pricing list shows the write-up that's waiting", await vis("#needCard") && /Needs pricing \(2\)/.test(await txt("#needTitle")) && /DoeJohn · Estimate #2301/.test(await txt("#needList")) && /labor, 1 material/.test(await txt("#needList")), await txt("#needList"));
   ok("estimate: an estimate made in HCP with no price is on the list too, each with a Disregard button", /Roberta Reilly · Estimate #2380/.test(await txt("#needList")) && /Option #1 \(no price\)/.test(await txt("#needList")) && /made in HCP/.test(await txt("#needList")) && (await page.locator("#needList .skip").count()) === 2);
   await page.click('#needList .needrow:has-text("Roberta Reilly") .need'); await page.waitForTimeout(200);
@@ -82,51 +186,26 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
   await page.click('#needList .needrow:has-text("Roberta Reilly") .skip'); await page.waitForTimeout(400);
   ok("estimate: Disregard takes it off the list and tells the server which one", /Needs pricing \(1\)/.test(await txt("#needTitle")) && !/Roberta Reilly/.test(await txt("#needList")) && log.some(l => l.key === "estimate" && /"action":"dismiss"/.test(l.body) && /"estimate_id":"csr_h1"/.test(l.body)), await txt("#needList"));
   await page.fill("#estNum", ""); await page.click('#custMode button[data-mode="auto"]');
-  ok("estimate: the material price book is read behind the page", log.some(l => l.key === "estimate" && /"action":"warm"/.test(l.body)));
   await dictate();
-  ok("estimate: new-customer card (no match)", await vis("#confirmCard") && (await page.inputValue("#nFirst")) === "John");
-  ok("estimate: write-up block with the supply source in the title", (await page.locator("#options .opt").count()) === 1 && (await txt("#options .shows")) === "Shows as: Kohler Highline Toilet Installation (GR Supplied)" && /tested for leaks/.test(await page.inputValue("#options .odesc")) && (await page.inputValue("#options .olines")).split("\n").length === 4 && /Kohler/.test(await page.inputValue("#options .ocond")), await txt("#options .shows"));
-  await page.click('#options .supply button[data-v="HO"]');
-  ok("estimate: HO Supplied changes how the title shows", (await txt("#options .shows")) === "Shows as: Kohler Highline Toilet Installation (HO Supplied)");
-  await page.click('#options .supply button[data-v="GR"]');
-  ok("estimate: private notes are in their own box, not in the wording", (await page.inputValue("#pNote")) === "Flange looked rough." && !/Flange/.test(await page.inputValue("#options .odesc") + await page.inputValue("#options .olines")));
-  ok("estimate: named materials come with price book matches, none picked for the tech", (await page.locator("#options .mat").count()) === 3 && (await page.locator("#options .mat input:checked").count()) === 0 && (await page.locator("#options .mat .state.todo").count()) === 3 && /Wax Ring w\/ Horn\s*Our cost \$3\.10 · Marked up \$9\.00/.test(await txt("#options .mat >> nth=0")) && /Nothing like it found/.test(await txt("#options .mat >> nth=2")), await txt("#options .mat >> nth=0"));
-  ok("estimate: starts as a write-up with no prices", (await page.getAttribute('#saveMode button[data-priced="0"]', "aria-pressed")) === "true" && (await txt("#submit")) === "Save write-up to HCP" && /2 tech hours × \$150\.00 = \$300\.00/.test(await txt("#options .calc")));
-  await page.click("#options .acts button >> nth=0"); await page.waitForTimeout(300);
-  ok("estimate: Rewrite wording changes the wording only", /^Polished\. Golden Rule/.test(await page.inputValue("#options .odesc")) && (await page.locator("#options .mat").count()) === 3 && (await page.inputValue("#options .lhours")) === "2");
+  ok("estimate: new-customer card (no match)", await vis("#confirmCard") && (await page.inputValue("#nFirst")) === "John" && !(await vis("#custPlain")) && await vis("#submit"));
+  ok("estimate: starts as a write-up with no prices", (await page.getAttribute('#saveMode button[data-priced="0"]', "aria-pressed")) === "true" && (await txt("#submit")) === "Save write-up to HCP");
   await page.fill("#naZip", "19380");
   await page.click("#submit"); await page.waitForTimeout(500);
   let cr = lastEst("create");
-  ok("estimate: write-up saved with no prices", cr.estimate.priced === false && cr.estimate.options[0].title === "Kohler Highline Toilet Installation" && cr.estimate.options[0].supply === "GR" && cr.estimate.options[0].lines.length === 4 && cr.estimate.private_notes === "Flange looked rough." && cr.estimate.options[0].materials.every(m => m.uuid === "") && /write-up saved, no prices/.test(await txt("#submitMsg")) && /office was emailed/.test(await txt("#submitMsg")), await txt("#submitMsg"));
+  ok("estimate: write-up saved with no prices; the takeoff goes with it", cr.estimate.priced === false && cr.estimate.options[0].title === "Kohler Highline Toilet Installation" && cr.estimate.options[0].supply === "GR" && cr.estimate.options[0].lines.length === 4 && cr.estimate.private_notes === "Flange looked rough." && cr.estimate.options[0].labor.tasks.length === 3 && cr.estimate.options[0].materials.map(m => m.pn).join() === "100017,100006,100008,," && cr.estimate.options[0].open_items.length === 1 && /write-up saved, no prices/.test(await txt("#submitMsg")) && /office was emailed/.test(await txt("#submitMsg")), await txt("#submitMsg"));
   await page.click("#again"); await dictate();
-  await page.check('#options .mat >> nth=0 >> input[value="m6"]');
-  ok("estimate: confirming a material switches to saving with prices", (await txt("#submit")) === "Save estimate with prices" && /Confirmed from the price book/.test(await txt("#options .mat >> nth=0 >> .state")));
-  await page.check('#options .mat >> nth=1 >> input[value="m3"]');
-  await page.check('#options .mat >> nth=2 >> input[value="none"]');
-  ok("estimate: a part that isn't in the book is flagged, with an optional typed price", /Not in the price book: the office prices it/.test(await txt("#options .mat >> nth=2 >> .state")) && await page.locator("#options .mat >> nth=2 >> .mtyped").isVisible());
-  ok("estimate: materials show our cost against the marked up price, per line and in total", /Qty 1: our cost \$[\d.]+ · marked up \$[\d.]+/.test(await txt("#options .mats")) && /Materials: our cost \$[\d.]+ · marked up \$27\.50/.test(await txt("#options .margin")), [await txt("#options .mats .mtot >> nth=0"), await txt("#options .margin")]);
-  ok("estimate: margin check from the book costs and the labor cost", /Labor \$300\.00 · Materials \$27\.50 \(1 with no price\)/.test(await txt("#options .margin")) && /Worked out \$327\.50 → JOB PRICE \$375\.00 \(rounded up to the next 25 or 75\), so far/.test(await txt("#options .margin")) && /Margin 43\.8% ✓ \(floor 30%\)/.test(await txt("#options .margin")), await txt("#options .margin"));
-  await page.check('#options .mat >> nth=1 >> input[value="m4"]'); await page.fill('#options .mat >> nth=1 >> .mqty', "40");
-  ok("estimate: under the floor shows the price that clears it", /JOB PRICE \$1,075\.00/.test(await txt("#options .margin")) && /Margin 14\.1% is under the 30% floor\. \$1,325\.00 clears it/.test(await txt("#options .margin")), await txt("#options .margin"));
-  // a flat price is the whole job price: materials are shown for cost but not added, and nothing is rounded
-  await page.click('#options .pr .seg button:has-text("Flat price")'); await page.fill("#options .lflat", "610");
-  ok("estimate: a flat price is the job price as typed; materials are not added to it", /Flat price \$610\.00/.test(await txt("#options .margin")) && /Materials \(not added to the flat price\)/.test(await txt("#options .margin")) && /JOB PRICE \$610\.00/.test(await txt("#options .margin")) && !/rounded up/.test(await txt("#options .margin")) && /whole job price/.test(await txt("#options .flatkey")), await txt("#options .margin"));
-  await page.click('#options .pr .seg button:has-text("Hours + materials")');
-  await page.check('#options .mat >> nth=1 >> input[value="m3"]'); await page.fill('#options .mat >> nth=1 >> .mqty', "1");
+  await page.fill("#options .task >> nth=1 >> .thours", "1.5");
+  ok("estimate: touching the estimate switches to saving with prices", (await txt("#submit")) === "Save estimate with prices");
+  await page.fill("#options .mat >> nth=3 >> .mcost", "");
   await page.fill("#naZip", "19380");
   await page.click("#submit"); await page.waitForTimeout(500);
   cr = lastEst("create");
-  ok("estimate: saved with prices; the unpriced part goes as not in the book", cr.estimate.priced === true && cr.estimate.options[0].labor.mode === "hours" && cr.estimate.options[0].labor.hours === 2 && cr.estimate.options[0].materials.map(m => m.uuid).join() === "m6,m3,none" && /still needs 1 material/.test(await txt("#submitMsg")), await txt("#submitMsg"));
+  ok("estimate: saved with prices; a part with no cost is said before it goes and sent as it is", cr.estimate.priced === true && cr.estimate.options[0].labor.mode === "hours" && cr.estimate.options[0].labor.tasks[1].hours === 1.5 && cr.estimate.options[0].materials[3].src === "" && cr.estimate.options[0].materials[0].src === "ws" && /Estimate 2302 drafted/.test(await txt("#submitMsg")), await txt("#submitMsg"));
   // photos: read for the write-up, then attached to the estimate
-  const PIC = { mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==", "base64") };
   await page.goto(U("estimate.html")); await page.waitForTimeout(600);
-  ok("estimate photos: section shown before the write-up", await vis("#phSection") && /label, a data plate/.test(await txt("#phHint")));
   await page.setInputFiles("#phFile", [Object.assign({ name: "label.png" }, PIC), Object.assign({ name: "setup.png" }, PIC)]); await page.waitForTimeout(500);
-  ok("estimate photos: two thumbnails, and it says what happens to them", (await page.locator("#phList .ph").count()) === 2 && /2 photos\. They are read for brand, model and size/.test(await txt("#phHint")));
+  ok("estimate photos (saving on): it says they go on the estimate", /All of them go on the estimate in HCP when you save/.test(await txt("#phHint")));
   await dictate();
-  let pp = lastEst("parse");
-  ok("estimate photos: small copies go with the write-up request", (pp.photos || []).length === 2 && pp.photos.every(x => x.mime === "image/jpeg" && x.data.length > 100));
-  ok("estimate photos: what was read goes to the private notes box", /From the photos: Kohler K-3658/.test(await page.inputValue("#pNote")) && !(await vis("#pbMsg")));
   await page.fill("#naZip", "19380"); await page.click("#submit"); await page.waitForTimeout(1300);
   const sentPh = log.filter(l => l.key === "estimate" && /"action":"photo"/.test(l.body)).map(l => JSON.parse(l.body));
   ok("estimate photos: attached to the estimate after it's saved", /2 photos added to Estimate #2302 in HCP/.test(await txt("#phMsg")) && sentPh.length === 2 && sentPh.every(x => x.estimate_id === "est_9" && x.option_id === "o9" && x.number === "2302" && x.data.length > 100) && (await page.locator("#phList .ph").count()) === 0, await txt("#phMsg"));
@@ -159,13 +238,13 @@ function ok(name, cond, detail) { results.push((cond ? "PASS " : "FAIL ") + name
 
   await page.goto(U("estimate.html")); await page.waitForTimeout(600);
   await page.click("#needList .need"); await page.waitForTimeout(500);
-  ok("estimate: a waiting write-up opens for pricing with what was said on site", await vis("#priceCard") && /Price Estimate #2301/.test(await txt("#priceTitle")) && /written up by Mike Smith/.test(await txt("#priceWho")) && /Check the shutoff inside/.test(await txt("#priceMsg")) && (await page.inputValue("#priceOpts .lhours")) === "1.5" && /In HCP now: Hose Bib Replacement \(GR Supplied\) \$0\.00/.test(await txt("#priceOpts .shows")), await txt("#priceWho"));
+  ok("estimate: a waiting write-up opens for pricing with what was said on site", await vis("#priceCard") && /Price Estimate #2301/.test(await txt("#priceTitle")) && /written up by Mike Smith/.test(await txt("#priceWho")) && /Check the shutoff inside/.test(await txt("#priceMsg")) && (await page.inputValue("#priceOpts .thours")) === "1.5" && /In HCP now: Hose Bib Replacement \(GR Supplied\) \$0\.00/.test(await txt("#priceOpts .shows")), await txt("#priceWho"));
   await page.click("#priceOpts details summary");
-  ok("estimate: the wording is shown, not editable, when pricing later", /Replace the frost free hose bib/.test(await txt("#priceOpts .wording")) && (await page.locator("#priceOpts textarea").count()) === 0);
-  await page.check('#priceOpts .mat input[value="m3"]');
+  ok("estimate: the wording is shown, not editable, when pricing later", /Replace the frost free hose bib/.test(await txt("#priceOpts .wording")) && (await page.locator("#priceOpts .odesc, #priceOpts .olines, #priceOpts .oname").count()) === 0);
+  await page.click('#priceOpts .mat button:has-text("Change part")'); await page.click("#priceOpts .mat .pick >> nth=0");
   await page.click("#priceSave"); await page.waitForTimeout(500);
   const pr = lastEst("priceit");
-  ok("estimate: prices saved to the same estimate", pr.estimate_id === "est_7" && pr.options[0].id === "o7" && pr.options[0].labor.hours === 1.5 && pr.options[0].materials[0].uuid === "m3" && /Prices saved on Estimate #2301/.test(await txt("#priceSaveMsg")), await txt("#priceSaveMsg"));
+  ok("estimate: prices saved to the same estimate", pr.estimate_id === "est_7" && pr.options[0].id === "o7" && pr.options[0].labor.tasks[0].hours === 1.5 && pr.options[0].materials[0].pn === "100008" && pr.options[0].materials[0].src === "ws" && /Prices saved on Estimate #2301/.test(await txt("#priceSaveMsg")), await txt("#priceSaveMsg"));
   await page.click("#priceClose");
   ok("estimate: priced write-up leaves the Needs pricing list", !(await vis("#needCard")) && !(await vis("#priceCard")));
 

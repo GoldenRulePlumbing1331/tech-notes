@@ -21,7 +21,7 @@ HCP yet**. That's what this morning is for.
 |---|---|---|---|
 | Home | `home.html` | — | One access code for every tool, tiles, "recent on this phone" |
 | Dispatch | `dispatch.html` | `hcp_dispatch.gs` | "Move 49370 to Thursday at 9, give it to Mike" → confirm → HCP updated. Board view per day/tech. |
-| Estimate | `estimate.html` | `hcp_estimate.gs` | Say the work and the materials → write-up by the Estimate Descriptions rules, materials matched to the material price book and confirmed by the tech → draft estimate in HCP, with prices now or later (nothing sent to the customer). See "Estimate — back on the home page" at the end |
+| Estimate | `estimate.html` | `hcp_estimate.gs` + `weinstein_costs.gs` | Say the work → write-up by the Estimate Descriptions rules **and** the estimate by the Estimator rules: tech hours by task, materials costed from this year's Weinstein orders, margin floor, recommended lump sum, internal breakdown and customer proposal to copy. Saving to HCP is switched off for now. See "Estimate — the estimator" at the end |
 | Order Material | `order.html` | `hcp_order.gs` | Say the parts + job → Weinstein part numbers matched → logged, emailed, note on the job, and a one-tap **text to the counter** + Quick Pad list |
 
 Also updated: `index.html` and `new-job.html` now link to the home page and read their URLs from the new
@@ -660,3 +660,72 @@ The one price on the customer's line is always ONE of these, picked under **Job 
   our cost") is not turned into a part: it goes to the office note as "Material allowance: …" for someone to price.
 - "3 man hours" with no tech count = 1 tech, 3 hours. What the tech says about pricing or what a photo seems to show
   stays in the office note, not the customer wording.
+
+## Estimate — the estimator: verbiage and a worked out price, nothing saved to HCP yet (2026-12-14)
+
+TJ: the page should do what the two Claude Projects do (Estimate Descriptions for the wording, Estimator for the
+number), costed from this year's Weinstein orders, and stay out of Housecall Pro until that is right.
+
+**What changed**
+
+- **The script estimates.** Before, it only priced what the tech said: hours if they gave them, and the parts they
+  named if a tech tapped the match in the HCP material price book. Now every write-up comes back with a takeoff: tech
+  hours **by task**, crew and visits, **every** material the job takes (fittings and pipe included), equipment, the
+  questions that move the price (open items), swing items and exclusions, and code flags. Hours a tech states still
+  stand. The model never does the arithmetic; `esCalc_` does.
+- **Costs come from Weinstein, not the HCP material price book.** `weinstein_costs.gs` holds one row per Weinstein
+  product # from the year to date Order History Detail export: what was last paid, how many separate order lines
+  bought it, how much. A material is matched by its words and size; **between similar parts the one ordered most
+  often wins**. The 150 most ordered parts are given to the model by name (no costs) so it names what we actually
+  install. A near miss goes to one AI pass that picks from a short list or picks nothing. Anything not in the history
+  carries the model's own number, always labeled **"rough market, not Weinstein or price book"**.
+- **The pricing basis is the Estimator's**: labor $150 sell / $100 cost per tech hour ($1,200 a man day); material at
+  cost + 6% sales tax + 25% markup (30% on plan and spec commercial bids); the company excavator $1,000 a day;
+  rentals and outside costs at cost ÷ 0.70; **margin floor 30% blended, floor price = cost ÷ 0.70**. The recommended
+  lump sum is the larger of the built up total and the floor price, rounded up to the next 25 or 75 (the Dec 7 rule),
+  with its margin. Built up under the floor is said outright. Good / as priced / bad bracket at the held price.
+  A flat price (typed, or a flat rate price book item) is still the whole job price; the build up gives its cost.
+- **Two things come out of the page**: *Copy internal breakdown* (markdown: header, scope as given, what the photos
+  show, pricing table, labor build up, bracket, material build up with each cost's source, equipment, open items,
+  swing items and exclusions, code issues) and, only after **Approve**, the **proposal** in the Estimator's layout
+  (TITLE, address, Scope of Work with crew and visits, Included, TOTAL as one lump sum, Exclusions & Assumptions,
+  Payment Terms, the sign off). Any change after approving takes the proposal back.
+- **Saving to HCP is off** (`ES.HCP_SAVE = false`). No customer lookup, no save button, no needs pricing list, no
+  photos uploaded; `create`, `photo` and `priceit` answer "switched off". The page opens faster for it (no employee,
+  job type or estimate reads). **Script property `HCP_SAVE = on` brings all of it back**, with the new takeoff going
+  into the option's private note. Customer History is untouched.
+
+**To put it live** (HCP Estimate project, same URL)
+
+1. Paste the new `hcp_estimate.gs`.
+2. Add a script file named `weinstein_costs` and paste `weinstein_costs.gs` into it. It is **not in this repo**
+   (the repo is public and the file is what we pay our supplier). Build it with
+   `py build_weinstein_costs.py "OrderHistoryDetail-….csv"`; the copy from the Dec 14 export is in the Claude Project.
+3. Deploy → Manage deployments → edit the existing one → New version. Run `verifyAccess()`: it should say how many
+   parts the cost list holds and that saving to HCP is OFF.
+4. Push `estimate.html`.
+
+**Refreshing costs.** Export Order History Detail from Weinstein again, run `build_weinstein_costs.py`, paste the
+new `weinstein_costs.gs` over the old one, deploy a new version. Nothing else changes.
+
+**Settled with TJ on Dec 15**
+
+- **Sales tax is 6%** (`MATERIAL_TAX`), the same as the price book cost refresh. The Estimator instructions said 6.5.
+- **The excavator costs us $700 a day** (`EXCAVATOR_COST`) against the $1,000 a day billed.
+- **Travel: 30 minutes per tech for each visit** (`TRAVEL_HOURS` 0.5; 0 turns it off). The script adds it as its own
+  labor line, "Travel (30 min per tech, per visit)", at the labor rate and the labor cost, and moves the good and bad
+  totals with it. The model is told never to count travel, and a travel line it writes anyway is dropped. On the page
+  the line follows the techs and visits boxes until someone types their own hours on it.
+- **Where the hours come from.** For the ten jobs in the Dec 1 benchmarks (toilet clog, toilet rebuild, shower
+  cartridge, shut off valve, hose bib, kitchen sink clog, disposal, kitchen faucet, toilet install, standard tank water
+  heater) the model is given our own average Start to Finish clock time and told to stay close to it. Anything else is
+  the model's judgment from the description. Hours a tech states always stand. All of it is editable on the page, and
+  the flat rate book's price for the job is shown next to the build up when there is one.
+
+**Not carried over from the Estimator project**: its pricing-notes.md, comparable past jobs, scrap copper weight, and
+filing each estimate to the project. Commercial plan bids get the 30% markup but no quantity takeoff or RFI list.
+
+**Checks**: `node estimate-server.js ..` (151: matching, costing, the sums, the page's arithmetic against the
+script's on 400 made up jobs, the switch, and every save path with it on) and the Estimate part of `node flows.js ..`
+(both modes). The model's side is faked in both: the first real write-ups after it goes live are the test of the
+prompt. `debugWriteup()` still shows what the model returned and why it stopped.
