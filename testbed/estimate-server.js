@@ -4,6 +4,9 @@ const vm = require("vm"), fs = require("fs"), path = require("path");
 const ROOT = process.argv[2] || "..";
 
 const store = {}, cacheStore = {}, mail = [], calls = [], notes = [];
+// Most of the sums below were worked out by hand at 6.5% tax and with no travel line, so those two are set here the way
+// a script property would set them. The script's own defaults (6% and 30 minutes) have their checks at the end.
+store.MATERIAL_TAX = "6.5"; store.TRAVEL_HOURS = "0";
 let reply = "", aiCalls = [], replyFn = null;
 const uploads = [], modelCalls = [], modelReplies = [];
 const props = { getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { if (String(v).length > 9000) throw new Error("property too big"); store[k] = String(v); },
@@ -80,9 +83,35 @@ function fakeHcp(method, p, body) {
 }
 ctx.__hcp = fakeHcp;
 ctx.__ai = (system, user) => { aiCalls.push({ system, user }); return replyFn ? replyFn(system, user) : reply; };
-vm.runInContext(fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
+// A made up cost list in the shape of weinstein_costs.gs. Descriptions read like Weinstein's; every cost here is invented.
+const WS_FIXTURE = `var WS_META_ = { from: "2026-01-02", to: "2026-12-14", parts: 21 };
+var WS_COSTS_ = [
+["100001","VIEGA 29153 78177 3/4 PXP PROPRESS COPPER COUPLING LESS STOP LEAD FREE",10,"ea",249,566,"12/14"],
+["100002","VIEGA 2915 78052 3/4 PXP PROPRESS COPPER COUPLING WITH STOP LEAD FREE",5,"ea",23,40,"12/01"],
+["100003","EVERFLOW 610R034-NL 3/4 IN F/P PRESS BALL VALVE UPC APP. NSF61-9 250CWP LEAD FREE",20,"ea",240,346,"12/11"],
+["100004","EVERFLOW 600P034-NL 3/4 IN PEX X PEX F/P BALL VALVE NSF APPROVED LEAD FREE",8,"ea",36,50,"12/02"],
+["100005","3/4X10 TYPE L HARD COPPER TUBE",5,"ft",142,1550,"12/14"],
+["100006","MAINLINE ML11580 4X3 WAX RING",3,"ea",40,60,"12/10"],
+["100007","MAINLINE ML11583 4X3 WAX RING WITH FLANGE",4,"ea",36,50,"12/09"],
+["100008","EVERFLOW 81512C-NL 1/2 PEX 3/8 OD COMP 1/4 TURN COMPACT ANGLE STOP LEAD FREE",6.2,"ea",28,60,"12/08"],
+["100009","BRASSCRAFT OCR19X C 1/2X3/8OD COMPXCOMP CHROME PLATED ANGLE STOP LEAD FREE",10,"ea",10,20,"11/20"],
+["100010","EASYFLEX EF-TC-38CMBC-12 SS BRAIDED TOILET CONNECTOR 3/8 COMP X 7/8 METAL BALLCOCK 12",5,"ea",64,120,"12/12"],
+["100011","BRADFORD WHITE RE350S6-1NCWW 240V 1PH 4.5KW/ 4.5KW NON-SIMULTANEOUS 50 GALLON SHORT ENERGY SAVER ELECTRIC RESIDENTIAL WATER HEATER 47 HEIGHT 24 DIAMETER WITH T&P VALVE",600,"ea",68,70,"12/13"],
+["100012","BRADFORD WHITE RG240S6N 40MBTU 40 GALLON SHORT ENERGY SAVER ATMOSPHERIC VENT NATURAL GAS RESIDENTIAL WATER HEATER",750,"ea",10,10,"11/30"],
+["100013","BRADFORD WHITE RG250T6N 40MBTU 50 GALLON TALL ENERGY SAVER ATMOSPHERIC VENT NATURAL GAS RESIDENTIAL WATER HEATER",870,"ea",42,42,"12/05"],
+["100014","FLEXTRON E-FTT5 FLEXTRON E THERMAL EXPANSION TANK 2.1 GAL",50,"ea",104,110,"12/14"],
+["100015","ZOELLER M53-001 115V 1PHASE FLOW-MATE EFFLUENT SUBMERSIBLE PUMP CCSAUS UL CERTIFIED",220,"ea",36,36,"12/03"],
+["100016","DAB S4 7/05 1/2HP 7GPM 230/60 2W SUBMERSIBLE PUMP 60198640",470,"ea",2,2,"06/03"],
+["100017","KOHLER 26077-0 THE COMPLETE SOLUTION TWO-PIECE ELONGATED CHAIR HEIGHT 1.28 GPF CHAIR-HEIGHT TOILET",200,"ea",36,36,"12/01"],
+["100018","11/2 HXH PVC DWV P-TRAP WITH SOCKET WELD JOINT",5,"ea",40,45,"12/01"],
+["100019","VIEGA 29152 78147 3/4X1/2 PXP PROPRESS COPPER REDUCER LEAD FREE",16,"ea",33,40,"12/01"],
+["100020","NAVIEN NPE-240A2 INDOOR OR OUTDOOR WALL-HUNG NG/LP 0.95 UEF TANKLESS WATER HEATER 199 900",1800,"ea",3,3,"10/01"],
+["100021","ISE 80926A BADGER 5 1/2 HP CONT DISPOSER WITH CORD (OLD PART# 79883A-ISE)",150,"ea",7,7,"11/01"]
+];
+`;
+vm.runInContext(WS_FIXTURE + fs.readFileSync(path.join(ROOT, "apps-script/hcp_estimate.gs"), "utf8") +
   "\nconst __realClaude = esClaude_;\nhcp_ = __hcp; chGetAll_ = paths => paths.map(p => __hcp('get', p)); esClaude_ = __ai;\n" +
-  "this.t = { esPromptText: () => esPrompt_(esJobFields_()), esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esMaterialRows_, esMatSearch_, esMatCandidates_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, realClaude: __realClaude, esNote_, esWhoNote_, esRoundUp_, esMargin_, esNeeds_, esPricingIn_, esOptionNote_ };", ctx);
+  "this.t = { esPromptText: () => esPrompt_(esJobFields_()), esPhoto_, esFindEstimate_, esEstNumber_, esNoDash_, esWriteup_, esFullTitle_, esDescText_, esWsRows_, esWsSearch_, esWsMatch_, esWsHouse_, esWsNorm_, esCalc_, esLaborIn_, esBreakdown_, esTakeoff_, esParse_, esRewrite_, esCreate_, esPending_, esDraft_, esPriceIt_, esDismiss_, esInit_, estimateAction_, realClaude: __realClaude, esNote_, esWhoNote_, esRoundUp_, esNeeds_, esRates_, esPricingIn_, esOptionNote_ };", ctx);
 const t = ctx.t;
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n + (!c && d !== undefined ? " — " + (typeof d === "string" ? d : JSON.stringify(d)) : "")); };
@@ -100,41 +129,86 @@ ok("lines: numbering and bullets removed, no dashes in the description", w.lines
 ok("labor only title", t.esFullTitle_("Gas line tracing", "LABOR") === "Gas line tracing (Labor Only)");
 ok("customer text = description, then lines, then conditions", t.esDescText_(w) === "Install a homeowner supplied toilet.\n\nRemove existing toilet\nSet new toilet\nTest and cleanup\n\n" + w.conditions);
 
-/* ---- material price book ---- */
-let rows = t.esMaterialRows_();
-ok("material book: every category walked, sub-categories too", rows.length === 8 && rows.some(r => r[0] === "m3" && r[6] === "Valves / Stops"), rows.length);
-const reads = bookReads; t.esMaterialRows_();
-ok("material book: kept, not read from HCP again", bookReads === reads);
-ok("material book: a copy is saved for when HCP can't be read", Number(store.ES_MAT_N) >= 1);
-let c = t.esMatSearch_("1/2 angle stop", rows);
-ok("match: 1/2 angle stop → the 1/2 stop first, wrong size not first", c.length && c[0].uuid === "m3", c.map(x => x.name));
-c = t.esMatSearch_("quarter turn angle stop 5/8", rows);
-ok("match: 'quarter turn' is not read as a 1/4 size", c.length && c[0].uuid === "m4", c.map(x => x.name));
-c = t.esMatSearch_("three quarter ball valve", rows);
-ok("match: spoken size → 3/4, strong match", c.length && c[0].uuid === "m1" && c[0].strong === true && c[0].price === 3200, c.map(x => x.name));
-ok("match: nothing like it in the book → no candidates", t.esMatSearch_("garbage disposal 1/2 hp", rows).length === 0);
-ok("match: a part number finds its row", t.esMatSearch_("888001", rows)[0].uuid === "m6");
-reply = '[{"k":0,"rows":[' + rows.findIndex(x => x[0] === "m7") + ']},{"k":1,"rows":[]}]';
-let mats = t.esMatCandidates_([{ said: "a supply", name: "braided faucet connector" }, { said: "disposal", name: "garbage disposal 1/2 hp" }, { said: "wax ring", name: "wax ring" }]);
-ok("AI pass only for what the word match couldn't place; nothing is chosen for the tech", aiCalls.length === 1 && /braided faucet connector/.test(aiCalls[0].user) && !/\twax ring/.test(aiCalls[0].user.split("<items>")[1]) && mats[0].candidates[0].uuid === "m7" && mats[1].candidates.length === 0 && mats[2].candidates[0].uuid === "m6" && !mats.some(m => m.uuid));
+/* ---- material costs: the Weinstein order history (a made up list here: the real one is not kept in this repo) ---- */
+ok("cost list: loaded, and the page is told how many parts and from when", t.esWsRows_().length === 21 && (i => i.costs.parts === 21 && i.costs.from === "2026-01-02" && i.costs.to === "2026-12-14")(t.esInit_("Kyle Hunt")));
+let c = t.esWsSearch_("1/2 angle stop");
+ok("match: 1/2 angle stop → the stop we order most, a full match, with what we pay and how often", c.length >= 2 && c[0].pn === "100008" && c[0].strong === true && c[0].cost === 620 && c[0].n === 28 && c[1].pn === "100009", c.map(x => x.pn + " " + x.n));
+c = t.esWsSearch_("quarter turn angle stop 1/2");
+ok("match: 'quarter turn' is not read as a 1/4 size", c.length && c[0].pn === "100008", c.map(x => x.name));
+c = t.esWsSearch_("three quarter ball valve");
+ok("match: spoken size → 3/4; between similar parts the one ordered most often comes first", c.length === 2 && c[0].pn === "100003" && c[0].n === 240 && c[1].pn === "100004" && c.every(x => x.strong), c.map(x => x.pn));
+ok("match: Weinstein's 11/2 is 1 1/2", t.esWsSearch_("1 1/2 pvc p-trap")[0].pn === "100018" && t.esWsSearch_("1-1/2 inch PVC p trap")[0].strong === true);
+ok("match: 40 gallon is not matched by a 40 MBTU 50 gallon heater", t.esWsSearch_("40 gallon gas water heater")[0].pn === "100012" && t.esWsSearch_("50 gallon gas water heater")[0].pn === "100013" && t.esWsSearch_("50 gallon electric water heater")[0].pn === "100011");
+ok("match: a Badger 5, 1/2 HP is found by its horsepower", t.esWsSearch_("garbage disposal 1/2 hp")[0].pn === "100021");
+ok("match: the first size named is the part's own size (a 1/2 reducer is not a 3/4 x 1/2 one)", t.esWsSearch_("3/4 x 1/2 propress reducer")[0].pn === "100019" && t.esWsSearch_("3/4 x 1/2 propress reducer")[0].strong === true && t.esWsSearch_("1/2 propress reducer").every(x => !x.strong));
+ok("match: 3/4 coupling → the plain coupling we use, not a different size", t.esWsSearch_("3/4 propress coupling")[0].pn === "100001" && t.esWsSearch_("1/2 propress coupling").every(x => !x.strong));
+ok("match: sizes are read the way Weinstein writes them, and a model number is never read as part of a size", t.esWsNorm_("11/2 HXH PVC DWV P-TRAP") === "1_1/2 hxh pvc dwv ptrap" && t.esWsNorm_("EVERFLOW P12812MR 1-1/2 IN P-TRAP") === "everflow p12812mr 1_1/2 ptrap" && t.esWsNorm_("one and a half inch p trap") === "1_1/2 inch ptrap" && !/8_1\/2/.test(t.esWsNorm_("WOODFORD 19CP-8 1/2X8 M OR SWT")) && / 1\/2 x 8 /.test(t.esWsNorm_("WOODFORD 19CP-8 1/2X8 M OR SWT")) && /badger 5 1\/2hp/.test(t.esWsNorm_("ISE 80926A BADGER 5 1/2 HP CONT DISPOSER")) && t.esWsNorm_("MAINLINE ML15200 1/4X21/4 BRASS CLOSET BOLTS") === "mainline ml15200 1/4 x 2_1/4 brass closet bolts", [t.esWsNorm_("WOODFORD 19CP-8 1/2X8 M OR SWT"), t.esWsNorm_("ISE 80926A BADGER 5 1/2 HP CONT DISPOSER"), t.esWsNorm_("MAINLINE ML15200 1/4X21/4 BRASS CLOSET BOLTS")]);
+ok("match: 'press' fittings are not confused with a 'pressure' valve", t.esWsSearch_("3/4 press ball valve")[0].pn === "100003" && t.esWsSearch_("pressure relief valve").every(x => !x.strong));
+ok("match: nothing like it in the history → no candidates", t.esWsSearch_("dishwasher air gap").length === 0);
+ok("match: a product number finds its row", t.esWsSearch_("100006")[0].pn === "100006" && t.esWsSearch_("100006")[0].name === "MAINLINE ML11580 4X3 WAX RING");
+ok("match: a name copied from the what-we-buy list finds exactly that part", t.esWsSearch_(t.esWsHouse_()[0])[0].pn === "100001" && /\[per ft\]$/.test(t.esWsHouse_().filter(x => /TYPE L/.test(x))[0]) && t.esWsSearch_(t.esWsHouse_().filter(x => /TYPE L/.test(x))[0])[0].pn === "100005");
+const mk = (name, est, extra) => Object.assign({ said: "", name: name, qty: 1, unit: "ea", est: est || 0, allowance: false, pn: "", book: "", cost: 0, src: "", n: 0, last: "" }, extra || {});
+reply = '[{"k":0,"pn":"100015"}]';
+let mats = t.esWsMatch_([mk("1/2 hp sump pump", 30000), mk("dishwasher air gap", 1500), mk("wax ring", 500), mk("Consumables and small fittings", 2500, { allowance: true, src: "est", cost: 2500 })]);
+ok("costing: a clear match is taken without asking; only the unsettled one goes to the AI pass, with its short list", aiCalls.length === 1 && /1\/2 hp sump pump/.test(aiCalls[0].user) && /100015\tZOELLER/.test(aiCalls[0].user) && /ordered 36x/.test(aiCalls[0].user) && !/wax ring/i.test(aiCalls[0].user.split("<items>")[1].replace(/WAX RING/g, "")) && mats[2].pn === "100006" && mats[2].src === "ws" && mats[2].cost === 300);
+ok("costing: the AI pick is the pump we order 36 times, not the 2 time one that matched every word", mats[0].pn === "100015" && mats[0].cost === 22000 && mats[0].n === 36 && mats[0].src === "ws" && mats[0].candidates[0].pn === "100015");
+ok("costing: not in the history → the rough market number stands in, marked as one; an allowance is left as it is", mats[1].pn === "" && mats[1].src === "est" && mats[1].cost === 1500 && mats[3].src === "est" && mats[3].cost === 2500 && !mats[3].pn);
+reply = '[{"k":0,"pn":"999999"}]';
+mats = t.esWsMatch_([mk("1/2 hp sump pump", 30000)]);
+ok("costing: a product number that wasn't on the short list is not taken", mats[0].pn === "" && mats[0].src === "est" && mats[0].cost === 30000);
+reply = "";
+mats = t.esWsMatch_([mk("1/2 hp sump pump", 0), mk("mystery fitting", 0)]);
+ok("costing: no AI reply → a full word match still counts; nothing at all → no cost, flagged", mats[0].pn === "100016" && mats[1].src === "" && mats[1].cost === 0);
 
-/* ---- parse ---- */
-aiCalls = [];
-reply = JSON.stringify({ first_name: "John", last_name: "Doe", phone: "6105551212", street: "12 Main St", city: "West Chester", state: "PA", zip: "19380", job_type: "Toilet", private_notes: "Flange looked rough, may need a repair ring.",
+/* ---- parse: the write-up AND the takeoff. Saving to HCP is off, so nothing is looked up there ---- */
+aiCalls = []; calls.length = 0;
+const TOILET = { first_name: "John", last_name: "Doe", phone: "6105551212", street: "12 Main St", city: "West Chester", state: "PA", zip: "19380", job_type: "Toilet", private_notes: "Flange looked rough, may need a repair ring.",
   options: [{ title: "Kohler Highline Toilet Installation (GR Supplied)", supply: "GR", description: "Golden Rule will remove the existing toilet and install a new Kohler Highline two-piece toilet. All connections are tested for leaks.",
     lines: ["Remove and dispose of existing toilet", "Install new wax ring and closet bolts", "Set new Kohler Highline toilet", "Install new quarter turn angle stop and supply line", "Test and cleanup"],
-    condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "", materials: [{ said: "wax ring", name: "wax ring", qty: 1 }, { said: "angle stop", name: "1/2 quarter turn angle stop", qty: 1 }], hours: 2, techs: 1, service: "toilet installation", addons: ["Flange repair", "Angle stop replacement"] }] });
-let r = t.esParse_("john doe 12 main street toilet swap kohler highline we supply wax ring angle stop two hours", "new");
+    condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "", crew: 1, visits: 1,
+    labor: [{ task: "Remove and haul away the existing toilet", hours: 0.5 }, { task: "Set the new toilet, stop and supply", hours: 1 }, { task: "Test and clean up", hours: 0.5 }], hours_said: false, good_hours: 1.5, bad_hours: 3, bad_reason: "flange repair",
+    materials: [{ name: "KOHLER 26077-0 THE COMPLETE SOLUTION TWO-PIECE ELONGATED CHAIR HEIGHT 1.28 GPF CHAIR-HEIGHT TOILET", qty: 1, unit: "ea", est_cost: 260, said: "kohler highline" },
+                { name: "wax ring", qty: 1, est_cost: 5, said: "wax ring" }, { name: "1/2 quarter turn angle stop", qty: 1, est_cost: 12, said: "angle stop" }, { name: "toilet supply line", qty: 1, est_cost: 8 },
+                { name: "Consumables and small fittings", qty: 1, est_cost: 10, allowance: true }],
+    equipment: [], flat_price: null, commercial_bid: false, service: "toilet installation",
+    open_items: ["Is the flange cast iron or PVC?"], swing: ["Priced on a sound flange", "Seized stop is extra"], code: [], addons: ["Flange repair", "Angle stop replacement"] }] };
+reply = JSON.stringify(TOILET);
+let r = t.esParse_("john doe 12 main street toilet swap kohler highline we supply wax ring angle stop", "new");
 let o = r.estimate.options[0];
 ok("parse: write-up in the Estimate Descriptions shape", o.title === "Kohler Highline Toilet Installation" && o.supply === "GR" && o.lines.length === 5 && !/-/.test(o.description) && o.condensed && o.addons.length === 2, o);
-ok("parse: named materials come back with book matches and no choice made", o.materials.length === 2 && o.materials[0].candidates[0].uuid === "m6" && o.materials[1].candidates[0].uuid === "m3" && !o.materials.some(m => m.uuid || m.price), o.materials);
-ok("parse: hours said, flat rate book offered, private note kept apart", o.hours === 2 && o.techs === 1 && o.services[0].uuid === "s1" && /Flange looked rough/.test(r.estimate.private_notes) && r.fields.last_name === "Doe");
-ok("parse: the rules and the no price instruction go to the model, words fenced off", /No hyphens or dashes anywhere/.test(aiCalls[0].system) && /Never mention a price/.test(aiCalls[0].system) && /<dictation>\njohn doe/.test(aiCalls[0].user));
+ok("parse: labor is built up by task in tech hours, with crew, visits and the good / bad hours", o.labor.mode === "hours" && o.labor.tasks.length === 3 && o.labor.tasks[1].hours === 1 && o.labor.techs === 1 && o.labor.visits === 1 && o.labor.good === 1.5 && o.labor.bad === 3 && o.labor.why === "flange repair" && o.labor.said === false, o.labor);
+ok("parse: every material is costed from the order history; the copied name lands on its part", o.materials.length === 5 && o.materials.map(m => m.pn).join() === "100017,100006,100008,100010," && o.materials.map(m => m.cost).join() === "20000,300,620,500,1000" && o.materials.slice(0, 4).every(m => m.src === "ws" && m.n > 0) && o.materials[4].src === "est" && o.materials[4].allowance === true && o.materials[0].said === "kohler highline", o.materials.map(m => [m.pn, m.cost, m.src]));
+let g = o.calc;
+ok("parse: the price is worked out: labor at the rate, materials at cost + 6.5% tax + 25% markup", g.th === 2 && g.labor_sell === 30000 && g.labor_cost === 20000 && g.mat_base === 22420 && g.mat_cost === 23877 && g.mat_sell === 29847 && g.built === 59847 && g.cost === 43877, g);
+ok("parse: built up under the 30% floor is said so, and the recommended lump sum clears it, rounded up", g.under === true && g.floor === 62682 && g.rec === 67500 && g.sell === 67500 && Math.abs(g.margin - (67500 - 43877) / 67500) < 1e-9 && g.margin >= 0.3, g);
+ok("parse: bracket: margin at the held price if it goes well and if it goes badly", g.good.hours === 1.5 && g.good.cost === 38877 && Math.abs(g.good.margin - (67500 - 38877) / 67500) < 1e-9 && g.bad.hours === 3 && g.bad.cost === 53877 && g.bad.margin < 0.3 && g.rough === true, [g.good, g.bad]);
+ok("parse: open items and swing items come back for the office, the flat rate book is offered, private note kept apart", o.open_items[0] === "Is the flange cast iron or PVC?" && o.swing.length === 2 && o.code.length === 0 && o.services[0].uuid === "s1" && /Flange looked rough/.test(r.estimate.private_notes) && r.fields.last_name === "Doe");
+ok("parse: both rule sets and the what-we-buy list go to the model, words fenced off", /No hyphens or dashes anywhere/.test(aiCalls[0].system) && /never mention a price or an hourly rate/.test(aiCalls[0].system) && /ESTIMATING\./.test(aiCalls[0].system) && /tech hours by task/.test(aiCalls[0].system) && /A tub replacement is 2 techs for a full day/.test(aiCalls[0].system) && /WHAT WE BUY/.test(aiCalls[0].system) && /VIEGA 29153 78177 3\/4 PXP PROPRESS COPPER COUPLING/.test(aiCalls[0].system) && /Moen shower and tub valve/.test(aiCalls[0].system) && /<dictation>\njohn doe/.test(aiCalls[0].user));
+ok("parse: what we pay is never sent to the model", !/\$?\b20\.00\b|600\.00|22000/.test(aiCalls[0].system) && !/ordered \d+x/.test(aiCalls[0].system));
+ok("saving to HCP is off: no customer lookup, and the page is told", r.matches.length === 0 && !calls.some(x => /^\/customers/.test(x.path)) && t.esInit_("Kyle Hunt").hcp_save === false && t.esInit_("Kyle Hunt").pending.length === 0 && t.esInit_("Kyle Hunt").employees.length === 0);
+r = t.estimateAction_({ token: "12345678", action: "create", req_id: "off1", customer_id: "c1", address_id: "a1", estimate: { priced: false, options: [{ title: "X", supply: "GR", description: "Y", lines: [] }] } });
+ok("saving to HCP is off: a save is refused and nothing is created", r.ok === false && /switched off/.test(r.error) && Object.keys(EST).length === 0 && t.estimateAction_({ token: "12345678", action: "priceit", estimate_id: "x", options: [] }).ok === false);
+r = t.estimateAction_({ token: "12345678", action: "material", q: "3/4 ball valve" });
+ok("swapping a part: the page can search the order history, most ordered first", r.ok && r.candidates[0].pn === "100003" && r.candidates[0].cost === 2000 && t.estimateAction_({ token: "12345678", action: "warm" }).ok === true);
+reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { flat_price: 650, hours_said: true })] }));
+o = t.esParse_("toilet swap call it 650 two hours", "new").estimate.options[0];
+ok("a price the tech states is the job price; the build up still gives its cost and margin", o.labor.mode === "flat" && o.labor.flat === 65000 && o.labor.said === true && o.calc.sell === 65000 && o.calc.rec === 67500 && o.calc.cost === 43877 && Math.abs(o.calc.margin - (65000 - 43877) / 65000) < 1e-9, o.calc);
+reply = JSON.stringify({ options: [{ title: "Hose Bib Replacement", supply: "GR", description: "Replace the hose bib.", lines: ["Test and cleanup"], hours: 2, techs: 2, materials: [{ said: "$75 in material", name: "Material allowance", qty: 1, est_cost: 75 }],
+  equipment: [{ name: "Excavator (John Deere 26P)", kind: "excavator", days: 2 }, { name: "Trench box rental", kind: "rental", days: 2, est_cost: 140 }], commercial_bid: true }] });
+o = t.esParse_("dig", "new").estimate.options[0];
+ok("an older reply shape (hours and techs) still reads: 2 techs x 2 hours = 4 tech hours, as said on site", o.labor.tasks.length === 1 && o.labor.tasks[0].hours === 4 && o.labor.techs === 2 && o.labor.said === true);
+ok("equipment: the excavator at its day rate, a rental at cost ÷ 0.70; a dollar allowance is costed as given", o.equipment.length === 2 && o.equipment[0].sell === 100000 && o.equipment[0].cost === 70000 && o.equipment[1].cost === 14000 && o.equipment[1].sell === 20000 && o.calc.eq_sell === 240000 && o.calc.eq_cost === 168000 && o.materials[0].allowance === true && o.materials[0].cost === 7500 && o.materials[0].src === "est", [o.equipment, o.materials]);
+ok("a plan and spec commercial bid carries the 30% material markup", o.bid === true && o.calc.markup === 0.3 && o.calc.mat_sell === Math.round(7500 * 1.065 * 1.3));
+
+/* ---- from here on saving to HCP is switched on: everything that saves still works ---- */
+store.HCP_SAVE = "on";
+reply = JSON.stringify(TOILET); o = t.esParse_("toilet swap", "new").estimate.options[0];
+ok("saving on: the page gets the lists and the needs pricing list again", (i => i.hcp_save === true && i.employees.length === 1 && Array.isArray(i.pending))(t.esInit_("Kyle Hunt")));
 
 /* ---- save a write-up with no prices ---- */
 store.PRICING_ALERT_TO = "office@example.com";
 const optIn = extra => Object.assign({ title: o.title, supply: "GR", description: o.description, lines: o.lines, condensed: o.condensed, conditions: "", addons: o.addons,
-  materials: [{ said: "wax ring", name: "wax ring", qty: 1, uuid: "m6" }, { said: "angle stop", name: "1/2 quarter turn angle stop", qty: 2, uuid: "m3" }], labor: { mode: "hours", techs: 1, hours: 2 } }, extra || {});
+  materials: [{ said: "wax ring", name: "wax ring", qty: 1, pn: "100006" }, { said: "angle stop", name: "1/2 quarter turn angle stop", qty: 2, pn: "100008" }], labor: { mode: "hours", techs: 1, tasks: [{ task: "Swap the toilet", hours: 2 }] } }, extra || {});
 r = t.esCreate_({ req_id: "r1", customer_id: "c1", address_id: "a1", estimate: { priced: false, private_notes: "Flange looked rough.", options: [optIn()] } }, "Kyle Hunt");
 let e = lastEst(), L = e.options[0].lines;
 ok("write-up only: saved as a draft with the supply source in the title", r.ok && e.options[0].name === "Kohler Highline Toilet Installation (GR Supplied)" && L[0].name === e.options[0].name, r.error || e.options[0].name);
@@ -142,7 +216,7 @@ ok("write-up only: one line for the job, no price", L.length === 1 && L[0].unit_
 ok("write-up only: customer line holds the description and the action lines, nothing internal", /^Golden Rule will remove[\s\S]*\n\nRemove and dispose of existing toilet\n[\s\S]*Test and cleanup$/.test(L[0].description) && !/Flange|margin|cost|hour|\$/i.test(L[0].description), L[0].description);
 ok("write-up only: the estimate's private note says it needs pricing and holds the tech's note", /NEEDS PRICING/.test(e.note) && /Flange looked rough/.test(e.note));
 let n = notes.filter(x => x.est === e.id)[0];
-ok("write-up only: itemized materials and what was said go to the option's private note", n && /NEEDS PRICING: labor, 2 materials/.test(n.content) && / \n• 2 × 1\/2 x 3\/8 Quarter Turn Angle Stop \[555111\] · marked up \$18\.50 ea · our cost \$7\.60 ea \n/.test(n.content) && / \nLABOR: said on site, not priced yet: 1 tech × 2 hr \n/.test(n.content) && / \n \nSHORT VERSION: .* \nPOSSIBLE ADD ONS/.test(n.content), n && n.content);
+ok("write-up only: the labor build up and every material with where its cost came from go to the option's private note", n && /NEEDS PRICING: labor, 2 materials/.test(n.content) && / \n• 2 × EVERFLOW 81512C-NL 1\/2 PEX 3\/8 OD COMP 1\/4 TURN COMPACT ANGLE STOP LEAD FREE · \$6\.20 ea · Weinstein #100008, ordered 28x this year \n/.test(n.content) && / \nLABOR: 2 tech hours · 1 tech · 1 visit · sell \$300\.00 · cost \$200\.00 \n• 2 hr  Swap the toilet \n/.test(n.content) && !/PRICE \$/.test(n.content) && / \n \nSHORT VERSION: .* \nPOSSIBLE ADD ONS/.test(n.content), n && n.content);
 let pend = t.esPending_();
 ok("write-up only: on the needs pricing list", pend.length === 1 && pend[0].id === e.id && pend[0].customer === "DoeJohn" && pend[0].options[0].needs.join() === "labor,2 materials", pend);
 ok("write-up only: the office is emailed, with no prices in it", mail.length === 1 && mail[0].to === "office@example.com" && /needs pricing: DoeJohn/.test(mail[0].subject) && /Kyle Hunt saved an estimate write-up/.test(mail[0].body) && /app\/estimates\/est_/.test(mail[0].body) && /Flange looked rough/.test(mail[0].body), mail[0]);
@@ -153,34 +227,34 @@ ok("a repeated tap doesn't make a second estimate", Object.keys(EST).length === 
 /* ---- price it later ---- */
 const waitingId = e.id;
 let d = t.esDraft_(waitingId);
-ok("price later: the draft comes back from HCP with what was said on site", d.options[0].lines.length === 1 && d.options[0].labor.hours === 2 && d.options[0].materials[1].uuid === "m3" && d.options[0].materials[1].candidates[0].price === 1850 && /app\/estimates/.test(d.url), d.options[0]);
+ok("price later: the draft comes back from HCP with what was built up on site", d.options[0].lines.length === 1 && d.options[0].labor.tasks[0].hours === 2 && d.options[0].materials[1].pn === "100008" && d.options[0].materials[1].cost === 620 && d.options[0].materials[1].candidates[0].pn === "100008" && /app\/estimates/.test(d.url), d.options[0]);
 const wording = e.options[0].lines[0].description, lineIds = e.options[0].lines.map(l => l.id).join();
 calls.length = 0;
-r = t.esPriceIt_({ estimate_id: waitingId, private_notes: "Priced at the shop.", options: [{ id: d.options[0].id, labor: { mode: "hours", techs: 1, hours: 2 }, materials: [{ name: "wax ring", qty: 1, uuid: "m6" }, { name: "1/2 quarter turn angle stop", qty: 2, uuid: "m3", price: 1 }] }] }, "TJ Lasco");
+r = t.esPriceIt_({ estimate_id: waitingId, private_notes: "Priced at the shop.", options: [{ id: d.options[0].id, labor: { mode: "hours", techs: 1, tasks: [{ task: "Swap the toilet", hours: 2 }] }, materials: [{ name: "wax ring", qty: 1, pn: "100006" }, { name: "1/2 quarter turn angle stop", qty: 2, pn: "100008", cost: 1, src: "typed" }] }] }, "TJ Lasco");
 L = EST[waitingId].options[0].lines;
 const put = calls.filter(x => x.method === "put")[0];
-ok("price later: the customer line is ONE price for the job (labor + materials), quantity 1", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 37500, r.error || L[0]);   // $346.00 worked out, rounded up to $375.00
-ok("price later: materials come from the book whatever the phone sent; cost is the loaded labor cost + book cost", L[0].unit_cost === 2 * 10000 + 310 + 2 * 760, L[0]);
+ok("price later: the customer line is ONE price for the job (labor + materials), quantity 1", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 32500, r.error || L[0]);   // $320.50 built up, rounded up to $325.00
+ok("price later: a Weinstein part is costed from the history whatever the phone sent; cost is loaded labor + material with tax", L[0].unit_cost === 2 * 10000 + 1640, L[0]);
 ok("price later: the same line sent back with its id, wording untouched, nothing added", put && put.body.line_items.length === 1 && put.body.line_items.every(li => li.id) && L.map(l => l.id).join() === lineIds && L[0].description === wording && !/Materials|Labor/.test(L.map(l => l.name).join()));
-ok("price later: off the list once fully priced, and no second email", t.esPending_().length === 0 && mail.length === 1 && r.done === true && /off the needs pricing list/.test(r.message), r.message);
+ok("price later: off the list once fully priced, and no second email", t.esPending_().length === 0 && mail.length === 1 && r.done === true && /off the needs pricing list/.test(r.message) && /\$325\.00 \(\$320\.50 built up\), margin 33\.4%/.test(r.message), r.message);
 n = notes.filter(x => x.est === waitingId).slice(-2);
-ok("price later: margin and who priced it go to the private note", /Priced by TJ Lasco/.test(n[0].content) && / \n \nPRICE \$375\.00 · COST \$218\.30 · MARGIN 41\.8% \n \nRECOMMENDED: labor \$300\.00 \+ materials \$46\.00 = \$346\.00, rounded up to \$375\.00 \nLABOR: 1 tech × 2 hr at \$150\.00 = \$300\.00 \nMATERIALS: marked up \$46\.00 · our cost \$18\.30 \n/.test(n[0].content) && n[1].content === "NOTE FROM TJ Lasco: Priced at the shop." , n.map(x => x.content));
+ok("price later: price, cost, margin and the build up go to the private note", /Priced by TJ Lasco/.test(n[0].content) && / \n \nPRICE \$325\.00 · COST \$216\.40 · MARGIN 33\.4% \nBUILT UP \$320\.50 → \$325\.00 \n \nLABOR: 2 tech hours · 1 tech · 1 visit · sell \$300\.00 · cost \$200\.00 \n/.test(n[0].content) && / \nMATERIALS: cost \$15\.40 \+ 6\.5% tax = \$16\.40 · \+ 25% markup = sell \$20\.50 \n/.test(n[0].content) && !/NEEDS PRICING/.test(n[0].content) && /NOTE FROM TJ Lasco: Priced at the shop\./.test(n[1].content), n.map(x => x.content));
 
 /* ---- save with prices now ---- */
 mail.length = 0;
-r = t.esCreate_({ req_id: "r2", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 2, hours: 3 } })] } }, "Kyle Hunt");
+r = t.esCreate_({ req_id: "r2", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 2, tasks: [{ task: "Swap the toilet", hours: 6 }] } })] } }, "Kyle Hunt");
 e = lastEst(); L = e.options[0].lines;
-ok("priced now: one line at the job total (6 tech hours + materials), no hours or rate on it", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 97500 && L[0].unit_cost === 6 * 10000 + 310 + 2 * 760 && /: \$975\.00 \(\$946\.00 rounded up\)/.test(r.message), r.message);
+ok("priced now: one line at the job total (6 tech hours + materials), no hours or rate on it", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 92500 && L[0].unit_cost === 6 * 10000 + 1640 && /: \$925\.00 \(\$920\.50 built up\), margin 33\.4%/.test(r.message), r.message);
 ok("priced now: not on the list, nobody emailed, note has no NEEDS PRICING", t.esPending_().length === 0 && mail.length === 0 && !/NEEDS PRICING/.test(e.note));
-r = t.esCreate_({ req_id: "r3", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ said: "wax ring", name: "wax ring", qty: 1, uuid: "m6" }, { said: "disposal", name: "garbage disposal 1/2 hp", qty: 1, uuid: "none" }] })] } }, "Kyle Hunt");
+r = t.esCreate_({ req_id: "r3", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ labor: { mode: "hours", techs: 1, tasks: [{ task: "Swap", hours: 1 }] }, materials: [{ said: "angle stop", name: "1/2 quarter turn angle stop", qty: 1, pn: "100008" }, { said: "disposal", name: "garbage disposal 3/4 hp", qty: 1 }] })] } }, "Kyle Hunt");
 e = lastEst(); L = e.options[0].lines; pend = t.esPending_();
-ok("priced now, one part not in the book: the rest is priced, the part is flagged, not guessed", r.ok && L.length === 1 && L[0].unit_price === 17500 && pend.length === 1 && pend[0].options[0].needs.join() === "1 material" && mail.length === 1 && /garbage disposal 1\/2 hp \(not in the price book\)/.test(mail[0].body) && /still needs 1 material/.test(r.message), [r.message, pend]);
+ok("priced now, one part with no cost: the rest is priced, the part is flagged, not guessed", r.ok && L.length === 1 && L[0].unit_price === 17500 && pend.length === 1 && pend[0].options[0].needs.join() === "1 material" && mail.length === 1 && /garbage disposal 3\/4 hp \(no cost yet: not in the Weinstein history\)/.test(mail[0].body) && /still needs 1 material/.test(r.message), [r.message, pend]);
 n = notes.filter(x => x.est === e.id)[0];
-ok("margin worked out from the book cost and the loaded labor cost", /PRICE \$175\.00 · COST \$103\.10 · MARGIN 41\.1% \n/.test(n.content), n.content);
+ok("margin worked out from what we pay Weinstein, the tax and the loaded labor cost", /PRICE \$175\.00 · COST \$106\.60 · MARGIN 39\.1% \n/.test(n.content) && /garbage disposal 3\/4 hp · NO COST YET/.test(n.content), n.content);
 d = t.esDraft_(e.id);
-r = t.esPriceIt_({ estimate_id: e.id, options: [{ id: d.options[0].id, labor: { mode: "" }, materials: [{ name: "wax ring", qty: 1, uuid: "m6" }, { name: "garbage disposal 1/2 hp", qty: 1, uuid: "none", typed: 18900 }] }] }, "TJ Lasco");
+r = t.esPriceIt_({ estimate_id: e.id, options: [{ id: d.options[0].id, labor: { mode: "" }, materials: [{ name: "1/2 quarter turn angle stop", qty: 1, pn: "100008" }, { name: "garbage disposal 3/4 hp", qty: 1, src: "typed", cost: 18900 }] }] }, "TJ Lasco");
 L = EST[e.id].options[0].lines;
-ok("price later, part typed by hand: added into the job price, labor priced earlier still counted, marked as typed", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 37500 && /\$375\.00 \(\$348\.00 rounded up\)/.test(r.message) && t.esPending_().length === 0 && /PRICE TYPED BY TECH/.test(notes[notes.length - 1].content), [r.message || r.error, L]);
+ok("price later, cost typed by hand: added into the job price, labor priced earlier still counted, marked as typed", r.ok && L.length === 1 && L[0].quantity === 1 && L[0].unit_price === 47500 && L[0].unit_cost === 10000 + 20789 && /\$475\.00 \(\$409\.86 built up\), margin 35\.2%/.test(r.message) && t.esPending_().length === 0 && /cost typed in/.test(notes[notes.length - 1].content) && /is UNDER the 30% floor \(\$439\.85 clears it\) → \$475\.00/.test(notes[notes.length - 1].content), [r.message || r.error, L, notes[notes.length - 1].content]);
 
 /* ---- flat price, HO supplied, add to an existing estimate ---- */
 mail.length = 0;
@@ -189,9 +263,9 @@ const added = EST[e.id].options[EST[e.id].options.length - 1];
 ok("add to an existing estimate: new option, one line, flat price", r.ok && EST[e.id].options.length === 2 && added.name === "Kitchen Faucet Installation (HO Supplied)" && added.lines.length === 1 && added.lines[0].unit_price === 32500 && added.lines[0].quantity === 1, r.message || r.error);
 ok("HO supplied option carries the disclaimer on the customer line", /Golden Rule is not responsible for equipment defects/.test(added.lines[0].description));
 
-r = t.esCreate_({ req_id: "r6", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ title: "Tankless Water Heater Replacement", labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ said: "navien", name: "Navien tankless", qty: 1, uuid: "m8" }] })] } }, "Kyle Hunt");
+r = t.esCreate_({ req_id: "r6", customer_id: "c1", address_id: "a1", estimate: { priced: true, options: [optIn({ title: "Tankless Water Heater Replacement", labor: { mode: "hours", techs: 1, tasks: [{ task: "Hang and pipe the heater", hours: 1 }] }, materials: [{ said: "navien", name: "Navien tankless", qty: 1, pn: "100020" }] })] } }, "Kyle Hunt");
 n = notes.filter(x => x.est === lastEst().id)[0];
-ok("under the 30% floor is called out with the price that clears it", r.ok && /MARGIN 12\.6% \n⚠️ UNDER the 30% floor: \$2,725\.00 clears it \n/.test(n.content), n.content);
+ok("built up under the 30% floor is called out, and the price that goes in is the one that clears it", r.ok && lastEst().options[0].lines[0].unit_price === 292500 && /PRICE \$2,925\.00 · COST \$2,017\.00 · MARGIN 31\.0% \nBUILT UP \$2,546\.25 is UNDER the 30% floor \(\$2,881\.43 clears it\) → \$2,925\.00 \n/.test(n.content), n.content);
 
 /* ---- list housekeeping ---- */
 store.PRICING_ALERT_TO = "none";
@@ -267,10 +341,10 @@ t.esDismiss_(e.id, "test");
 /* ---- an estimate started in HCP has an empty "Option #1": the write-up goes into it, not beside it ---- */
 EST.hcp_made = { id: "hcp_made", estimate_number: "2382", customer: { id: "c1", first_name: "John", last_name: "Doe" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, options: [{ id: "optE", name: "Option #1", lines: [] }] };
 let nBefore = notes.length;
-r = t.esCreate_({ req_id: "r11", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Laundry Tub Faucet Replacement", labor: { mode: "hours", techs: 1, hours: 2 }, materials: [] })] } }, "Kyle Hunt");
+r = t.esCreate_({ req_id: "r11", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Laundry Tub Faucet Replacement", labor: { mode: "hours", techs: 1, tasks: [{ task: "Swap the faucet", hours: 2 }] }, materials: [] })] } }, "Kyle Hunt");
 ok("empty Option #1: the write-up is put into it, no second option", r.ok && EST.hcp_made.options.length === 1 && EST.hcp_made.options[0].lines.length === 1 && EST.hcp_made.options[0].lines[0].name === "Laundry Tub Faucet Replacement (GR Supplied)" && EST.hcp_made.options[0].lines[0].unit_price === 32500 && /Written into Option #1 on Estimate 2382/.test(r.message) && /By hand in HCP \(pencil on the option\): rename "Option #1" to: Laundry Tub Faucet Replacement \(GR Supplied\)/.test(r.message), r.message || r.error);
 ok("empty Option #1: photos and the private note go on that option", r.photo_option_id === "optE" && notes.slice(nBefore).some(n => n.est === "hcp_made" && n.opt === "optE" && /Written up by Kyle Hunt/.test(n.content)));
-r = t.esCreate_({ req_id: "r12", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Later Option", labor: { mode: "hours", techs: 1, hours: 1 }, materials: [] })] } }, "Kyle Hunt");
+r = t.esCreate_({ req_id: "r12", customer_id: "c1", estimate_id: "hcp_made", estimate: { priced: true, options: [optIn({ title: "Later Option", labor: { mode: "hours", techs: 1, tasks: [{ task: "Later work", hours: 1 }] }, materials: [] })] } }, "Kyle Hunt");
 ok("an option that already has a line is left alone: the next write-up is added as a new option", r.ok && EST.hcp_made.options.length === 2 && EST.hcp_made.options[0].lines.length === 1 && EST.hcp_made.options[0].lines[0].name === "Laundry Tub Faucet Replacement (GR Supplied)" && /Added 1 option/.test(r.message), r.message || r.error);
 EST.hcp_two = { id: "hcp_two", estimate_number: "2383", customer: { id: "c1", first_name: "John", last_name: "Doe" }, address: { street: "12 Main St", city: "West Chester", state: "PA", zip: "19380" }, options: [{ id: "optF", name: "Option #1", lines: [] }] };
 r = t.esCreate_({ req_id: "r13", customer_id: "c1", estimate_id: "hcp_two", estimate: { priced: false, options: [optIn({ title: "Good" }), optIn({ title: "Better" })] } }, "Kyle Hunt");
@@ -280,20 +354,55 @@ t.esDismiss_("hcp_made", "test"); t.esDismiss_("hcp_two", "test");
 /* ---- the job price: a flat price, a price book item, or hours + materials rounded up to the next 25 / 75 ---- */
 ok("rounding: up to the next amount ending in 25 or 75, whichever comes first", [[76900, 77500], [69570, 72500], [50586, 52500], [77500, 77500], [77501, 82500], [72500, 72500], [15000, 17500], [1000, 2500], [2500, 2500], [2501, 7500], [0, 0]].every(x => t.esRoundUp_(x[0]) === x[1]), [76900, 69570, 77501, 15000, 1000].map(x => t.esRoundUp_(x)));
 {
-  const R = { labor_rate: 15000, labor_cost: 10000, floor: 0.3 };
+  const R = { labor_rate: 15000, labor_cost: 10000, floor: 0.3, tax: 0.065, markup: 0.25, markup_bid: 0.3, day_hours: 8, excavator_day: 100000, excavator_cost: 70000, rental_margin: 0.3 };
   const pin = o => Object.assign({ title: "T", supply: "GR", description: "", lines: [], condensed: "", conditions: "", addons: [] }, t.esPricingIn_(o));
-  const hrs = pin({ labor: { mode: "hours", techs: 1, hours: 3 }, materials: [{ name: "ball valve", qty: 1, uuid: "m1" }, { name: "stop", qty: 2, uuid: "m3" }] });
-  let g = t.esMargin_(hrs, R);
-  ok("recommended: hours x rate + marked up materials, then rounded up; cost and margin follow the rounded price", g.raw === 45000 + 3200 + 3700 && g.sell === 52500 && g.cost === 30000 + 1400 + 1520 && Math.abs(g.margin - (52500 - 32920) / 52500) < 1e-9, g);
-  const flat = pin({ labor: { mode: "flat", flat: 32500 }, materials: [{ name: "ball valve", qty: 1, uuid: "m1" }, { name: "mystery part", qty: 1, uuid: "none" }] });
-  g = t.esMargin_(flat, R);
-  ok("flat price typed: that IS the job price, materials are not added and it is not rounded", g.sell === 32500 && g.raw === 32500 && g.mat_sell === 3200 && g.margin === null, g);
-  ok("flat price: a part with no price does not hold the estimate up", t.esNeeds_(flat, true).length === 0 && t.esNeeds_(hrs, true).length === 0 && t.esNeeds_(pin({ labor: { mode: "hours", techs: 1, hours: 1 }, materials: [{ name: "mystery part", qty: 1, uuid: "none" }] }), true).join() === "1 material");
-  const book = pin({ labor: { mode: "flat", flat: 61000, cost: 30000, service: "Toilet Installation" }, materials: [{ name: "ball valve", qty: 1, uuid: "m1" }] });
-  g = t.esMargin_(book, R);
-  ok("price book item: its price as is ($610.00 stays $610.00), margin from its cost plus the materials' cost", g.sell === 61000 && g.cost === 31400 && Math.abs(g.margin - (61000 - 31400) / 61000) < 1e-9, g);
-  const note = t.esOptionNote_(book, "Kyle Hunt", R, true, "Written up");
-  ok("flat price note: says it is flat, from the price book, and that materials are not added", /FLAT PRICE: \$610\.00 \(price book: Toilet Installation\)\. Materials are not added to it\. \nMATERIALS \(cost only\): marked up \$32\.00 · our cost \$14\.00 \n/.test(note) && /PRICE \$610\.00 · COST \$314\.00/.test(note), note);
+  const hrs = pin({ labor: { mode: "hours", techs: 1, tasks: [{ task: "Rough in", hours: 2 }, { task: "Finish", hours: 1 }] }, materials: [{ name: "ball valve", qty: 1, pn: "100003" }, { name: "stop", qty: 2, pn: "100008" }] });
+  let g = t.esCalc_(hrs, R);
+  // material: (20.00 + 2 x 6.20) = 32.40; + 6.5% tax = 34.51 our cost; + 25% = 43.13 sell
+  ok("recommended: tech hours x rate + materials at cost + tax + markup, rounded up; cost and margin follow the rounded price", g.th === 3 && g.built === 45000 + 4313 && g.mat_cost === 3451 && g.rec === 52500 && g.sell === 52500 && g.cost === 30000 + 3451 && g.under === false && Math.abs(g.margin - (52500 - 33451) / 52500) < 1e-9, g);
+  ok("the margin floor is margin, not markup: floor price = cost ÷ 0.70", g.floor === Math.ceil(33451 / 0.7) && t.esCalc_(pin({ labor: { mode: "hours", tasks: [{ task: "x", hours: 1 }] }, materials: [{ name: "heater", qty: 1, pn: "100011" }] }), R).under === true);
+  const heater = t.esCalc_(pin({ labor: { mode: "hours", tasks: [{ task: "x", hours: 1 }] }, materials: [{ name: "heater", qty: 1, pn: "100011" }] }), R);
+  // 600.00 + tax = 639.00 cost, sell 798.75; labor 150 / 100 → built 948.75, cost 739.00, floor 1,055.72 → 1,075.00
+  ok("a material heavy job is lifted to the price that clears the floor", heater.built === 94875 && heater.cost === 73900 && heater.floor === 105572 && heater.rec === 107500 && heater.margin > 0.3 && Math.abs(heater.built_margin - (94875 - 73900) / 94875) < 1e-9, heater);
+  const flat = pin({ labor: { mode: "flat", flat: 32500, tasks: [{ task: "x", hours: 1 }] }, materials: [{ name: "ball valve", qty: 1, pn: "100003" }, { name: "mystery part", qty: 1 }] });
+  g = t.esCalc_(flat, R);
+  ok("flat price: that IS the job price, materials are not added and it is not rounded; the build up gives the cost", g.sell === 32500 && g.flat === true && g.mat_sell === 2663 && g.cost === 10000 + 2130 && Math.abs(g.margin - (32500 - 12130) / 32500) < 1e-9 && g.open === 1, g);
+  ok("flat price: a part with no cost does not hold the estimate up", t.esNeeds_(flat, true).length === 0 && t.esNeeds_(hrs, true).length === 0 && t.esNeeds_(pin({ labor: { mode: "hours", techs: 1, tasks: [{ task: "x", hours: 1 }] }, materials: [{ name: "mystery part", qty: 1 }] }), true).join() === "1 material");
+  const book = pin({ labor: { mode: "flat", flat: 61000, cost: 30000, service: "Toilet Installation" }, materials: [] });
+  g = t.esCalc_(book, R);
+  ok("price book item with no build up: its price as is ($610.00 stays $610.00), margin from the book's own cost", g.sell === 61000 && g.cost === 30000 && Math.abs(g.margin - 31000 / 61000) < 1e-9, g);
+  const note = t.esOptionNote_(flat, "Kyle Hunt", R, true, "Written up");
+  ok("flat price note: says it is flat, what the build up would be, and that materials are not added", /PRICE \$325\.00 · COST \$121\.30 · MARGIN 62\.7% \nFLAT PRICE\. Built up it would be \$225\.00\. \n/.test(note) && /\(not added to the flat price\) \n/.test(note) && /mystery part · NO COST YET/.test(note), note);
+  const lab = t.esLaborIn_({ mode: "hours", techs: 2, hours: 3 });
+  ok("labor saved before Dec 14 (techs x hours each) still reads as tech hours", lab.tasks.length === 1 && lab.tasks[0].hours === 6 && lab.mode === "hours" && t.esLaborIn_({ mode: "hours" }).mode === "");
+  const dig = pin({ labor: { mode: "hours", techs: 2, visits: 2, tasks: [{ task: "Dig and replace the line", hours: 32 }], good: 24, bad: 48, why: "rock" }, materials: [{ name: "Type K", qty: 60, unit: "ft", src: "est", cost: 1200 }], equipment: [{ name: "Excavator", kind: "excavator", days: 2, cost: 5 }, { name: "Trench box", kind: "rental", days: 2, cost: 14000 }], bid: false, open_items: ["Depth at the curb?"], swing: ["Rock is extra"], code: ["IPC 305.4: bury depth"] });
+  g = t.esCalc_(dig, R);
+  ok("excavation: man days at the day rate ($1,200), the excavator at $1,000 a day, the rental at cost ÷ 0.70", g.labor_sell === 4 * 120000 && g.eq_sell === 2 * 100000 + 2 * 20000 && g.eq_cost === 2 * 70000 + 2 * 14000 && dig.equipment[0].cost === 70000 && g.rough === true, g);
+  ok("bracket: the same held price re-costed at the good and the bad hours", g.good.hours === 24 && g.good.cost === g.cost - 8 * 10000 && g.bad.cost === g.cost + 16 * 10000 && g.good.margin > g.margin && g.bad.margin < g.margin);
+  const bd = t.esBreakdown_(dig, R, true).join("\n");
+  ok("internal breakdown: labor by task, bracket, materials with their source, equipment, open items, swing items, code", /LABOR: 32 tech hours · 2 techs · 2 visits/.test(bd) && /• 32 hr  Dig and replace the line/.test(bd) && /BRACKET at \$[\d,.]+: good 24 hr → [\d.]+% · as priced 32 hr → [\d.]+% · bad 48 hr → [\d.]+% \(rock\)/.test(bd) && /• 60 ft × Type K · \$12\.00\/ft · rough market, not Weinstein or price book/.test(bd) && /EQUIPMENT: sell \$2,400\.00 · cost \$1,680\.00/.test(bd) && /OPEN ITEMS:\n1\. Depth at the curb\?/.test(bd) && /SWING ITEMS AND EXCLUSIONS:\n• Rock is extra/.test(bd) && /CODE:\n• IPC 305\.4: bury depth/.test(bd), bd);
+}
+
+/* ---- the page works the price out with its own copy of the sums: it has to agree with the script to the cent ---- */
+{
+  const html = fs.readFileSync(path.join(ROOT, "estimate.html"), "utf8");
+  const src = (/\/\*calc:start\*\/([\s\S]*?)\/\*calc:end\*\//.exec(html) || [])[1] || "";
+  const pageCalc = src ? Function(src + "\nreturn calc;")() : null;
+  const R = { labor_rate: 15000, labor_cost: 10000, floor: 0.3, tax: 0.065, markup: 0.25, markup_bid: 0.3, day_hours: 8, excavator_day: 100000, excavator_cost: 70000, rental_margin: 0.3 };
+  let seed = 7; const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const KEYS = ["th", "labor_sell", "labor_cost", "mat_base", "mat_cost", "mat_sell", "eq_cost", "eq_sell", "built", "cost", "floor", "rec", "sell", "flat", "under", "markup", "margin", "built_margin", "rough"];
+  let same = !!pageCalc, bad = null;
+  for (let i = 0; same && i < 400; i++) {
+    const th = [0, 0.5, 1, 2.5, 6, 16, 40][rnd(7)], flat = rnd(4) === 0;
+    const o = { bid: rnd(5) === 0,
+      labor: { mode: flat ? "flat" : rnd(6) ? "hours" : "", tasks: th ? [{ task: "a", hours: th / 2 }, { task: "b", hours: th / 2 }] : [], techs: 1 + rnd(3), visits: 1, flat: flat ? 10000 + rnd(900000) : 0, cost: flat && rnd(2) ? rnd(50000) : 0, service: "", good: th ? th * 0.75 : 0, bad: th ? th * 1.5 : 0, why: "" },
+      materials: Array.from({ length: rnd(6) }, () => ({ name: "m", qty: [1, 2, 10, 37.5][rnd(4)], cost: rnd(3) ? 1 + rnd(250000) : 0, src: ["ws", "est", "typed", ""][rnd(4)] })),
+      equipment: Array.from({ length: rnd(3) }, () => { const c = rnd(60000); return rnd(2) ? { name: "x", kind: "excavator", days: 1 + rnd(4), cost: R.excavator_cost, sell: R.excavator_day } : { name: "r", kind: "rental", days: 1 + rnd(4), cost: c, sell: c > 0 ? Math.round(c / 0.7) : 0 }; }) };
+    const a = t.esCalc_(o, R), b = pageCalc(o, R);
+    KEYS.concat([]).forEach(k => { if (a[k] !== b[k]) { same = false; bad = [k, a[k], b[k], o]; } });
+    [["good"], ["bad"]].forEach(k => { if (JSON.stringify(a[k[0]]) !== JSON.stringify(b[k[0]])) { same = false; bad = [k[0], a[k[0]], b[k[0]]]; } });
+  }
+  ok("the page's sums and the script's agree on 400 made up jobs (labor, tax, markup, equipment, floor, rounding, bracket)", same, bad);
 }
 
 /* ---- one job is one option; notes are laid out in lines HCP keeps ---- */
@@ -327,7 +436,7 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   modelCalls.length = 0;
   modelReplies.push({ code: 200, body: { stop_reason: "max_tokens", content: [{ type: "thinking", thinking: "…" }] } }, { code: 529, body: { error: { message: "overloaded" } } });
   ok("model call: nothing usable comes back as null, not as an empty answer", t.realClaude("sys", "said", 1500) === null);
-  ok("write-up prompt: the customer note and the several jobs flag are asked for once, not written into each option", /returned ONCE, in "customer_note"/.test(t.esPromptText()) && /separate_jobs/.test(t.esPromptText()) && /Material allowance/.test(t.esPromptText()) && /"3 man hours" with no tech count = techs 1, hours 3/.test(t.esPromptText()));
+  ok("write-up prompt: the customer note and the several jobs flag are asked for once, not written into each option", /returned ONCE, in "customer_note"/.test(t.esPromptText()) && /separate_jobs/.test(t.esPromptText()) && /Material allowance/.test(t.esPromptText()) && /that total stands: set "hours_said" true/.test(t.esPromptText()));
   // four separate jobs with the tech's own terms for doing more than one: every option ends with that note, once
   const four = n => ({ title: "Job " + n, supply: n > 2 ? "HO" : "LABOR", description: "Work for job " + n + ". Tested for leaks.", lines: ["Do the work", "Test and cleanup"], condensed: "Job " + n + ".",
     conditions: n === 1 ? "" : n === 2 ? ES_MULTI + "\n\nNote to customer: If multiple jobs are done during the same visit, the price will be reduced by $25 for each additional job after the first." : "Homeowner supplied: Golden Rule is not responsible for equipment defects, missing components, or manufacturer warranty on customer provided fixtures.\n\nAccess opened: Repair or finishing of drywall, ceiling, tile, or paint at access openings is not included.",
@@ -338,7 +447,8 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   ok("customer note: on every option exactly once, as its last paragraph, with no label", pr.options.length === 4 && pr.options.every(o => o.conditions.split("\n\n").pop() === note && o.conditions.split(note).length === 2), pr.options.map(o => o.conditions));
   ok("customer note: the standard several jobs wording is not doubled up with the tech's own terms", pr.options.every(o => !/priced individually as a standalone job/.test(o.conditions)));
   ok("conditions: labels in front of the standard wording are taken off", pr.options[2].conditions.indexOf("Golden Rule is not responsible for equipment defects") === 0 && /\n\nRepair or finishing of drywall/.test(pr.options[2].conditions) && !/Homeowner supplied:|Access opened:/.test(pr.options[2].conditions));
-  ok("a material allowance in dollars is not turned into a part; real parts stay", pr.options[3].materials.length === 1 && pr.options[3].materials[0].name === "1 1/4 p trap" && pr.options[3].hours === 3 && /Material allowance: up to \$75 our cost/.test(pr.private_notes));
+  ok("a material allowance in dollars is kept as an allowance, never matched to a part; real parts stay; hours said on site stand", pr.options[3].materials.length === 2 && pr.options[3].materials[0].allowance === true && !pr.options[3].materials[0].pn && pr.options[3].materials[1].name === "1 1/4 p trap" && pr.options[3].labor.tasks[0].hours === 3 && pr.options[3].labor.said === true && /Material allowance: up to \$75 our cost/.test(pr.private_notes), pr.options[3].materials);
+  ok("a labor only option carries no parts", pr.options[0].supply === "LABOR" && pr.options[0].materials.length === 0);
   reply = JSON.stringify({ customer_note: "", separate_jobs: false, options: [{ title: "Homeowner Supplied KOHLER ARCHER Pedestal Sink Installation", supply: "HO", description: "Installation of the sink, including the drain and trap shown in the photo. Tested for leaks.", lines: ["Set the sink as seen in the photos", "Test and cleanup"], condensed: "", conditions: "Golden Rule is not responsible for equipment defects, missing components, or manufacturer warranty on customer provided fixtures. Access opened: Repair or finishing of drywall, ceiling, tile, or paint at access openings is not included.", materials: [{ said: "archer pedestal sink", name: "KOHLER ARCHER pedestal sink", qty: 1 }, { said: "backer board", name: "backer board", qty: 1 }] }] });
   pr = t.esParse_("sink", "new").estimate;
   ok("the customer wording never mentions the photos", pr.options[0].description === "Installation of the sink, including the drain and trap. Tested for leaks." && pr.options[0].lines[0] === "Set the sink", [pr.options[0].description, pr.options[0].lines]);
@@ -387,6 +497,36 @@ ok("rewrite: wording polished, the tech's supply choice stands", w.title === "To
   const old = JSON.parse(store.NP_np_blank); old.at = Date.now() - 9 * 86400000; store.NP_np_blank = JSON.stringify(old);
   ok("needs pricing: a write-up older than 7 days is off the list, and what the tech said is still kept", !t.esPending_().some(x => x.id === "np_blank") && !!store.NP_np_blank);
   ok("disregard: needs an estimate id", (() => { try { t.esDismiss_("", "x"); return false; } catch (e) { return /Which estimate/.test(e.message); } })());
+}
+
+/* ---- the script's own defaults: 6% sales tax, $700 a day for the excavator, 30 minutes of travel per tech for each visit ---- */
+{
+  delete store.MATERIAL_TAX; delete store.TRAVEL_HOURS; delete store.HCP_SAVE;
+  const R = t.esRates_();
+  ok("defaults: 6% tax, 25% markup, 30% floor, excavator $1,000 a day billed and $700 a day cost, 30 minutes of travel", R.tax === 0.06 && R.markup === 0.25 && R.floor === 0.3 && R.excavator_day === 100000 && R.excavator_cost === 70000 && R.travel === 0.5 && R.labor_rate === 15000, R);
+  reply = JSON.stringify(TOILET);
+  let o = t.esParse_("toilet swap", "new").estimate.options[0], g = o.calc;
+  ok("travel: its own labor line, 30 minutes for one tech and one visit, on top of the time on site", o.labor.tasks.length === 4 && o.labor.tasks[3].travel === true && o.labor.tasks[3].hours === 0.5 && o.labor.tasks[3].task === "Travel (30 min per tech, per visit)" && g.th === 2.5 && g.labor_sell === 37500 && g.labor_cost === 25000, o.labor);
+  ok("travel: the good and bad totals carry it too", o.labor.good === 2 && o.labor.bad === 3.5 && g.good.hours === 2 && g.bad.hours === 3.5);
+  // material 224.20 + 6% = 237.65 our cost; labor 2.5 hr = 250.00 cost → 487.65; floor 696.65 → 725.00
+  ok("6% tax: material cost with tax, the floor and the recommended price", g.mat_base === 22420 && g.mat_cost === 23765 && Math.abs(g.mat_sell - 29706.5) <= 0.5 && g.cost === 48765 && g.floor === 69665 && g.under === true && g.rec === 72500, g);
+  ok("the model is told travel is added for it", /Travel to the job is added for you, per tech and per visit/.test(aiCalls[aiCalls.length - 1].system));
+  reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { crew: 2, visits: 2 })] }));
+  o = t.esParse_("toilet swap", "new").estimate.options[0];
+  ok("travel: per tech and per visit (2 techs, 2 visits = 2 hours)", o.labor.tasks[3].hours === 2 && o.calc.th === 4 && o.labor.good === 3.5 && o.labor.bad === 5, o.labor);
+  reply = JSON.stringify(Object.assign({}, TOILET, { options: [Object.assign({}, TOILET.options[0], { labor: TOILET.options[0].labor.concat([{ task: "Travel to site and back", hours: 1 }]) })] }));
+  o = t.esParse_("toilet swap", "new").estimate.options[0];
+  ok("travel: a travel line the model wrote anyway is dropped, so it is never counted twice", o.labor.tasks.length === 4 && o.labor.tasks.filter(x => /travel/i.test(x.task)).length === 1 && o.calc.th === 2.5, o.labor.tasks);
+  const kept = t.esPricingIn_({ labor: { mode: "hours", techs: 1, tasks: o.labor.tasks } }).labor;
+  ok("travel: the line keeps its mark when the page sends the estimate back", kept.tasks[3].travel === true && kept.tasks[0].travel === undefined && t.esCalc_({ labor: kept, materials: [], equipment: [] }, R).th === 2.5);
+  store.TRAVEL_HOURS = "0"; reply = JSON.stringify(TOILET);
+  o = t.esParse_("toilet swap", "new").estimate.options[0];
+  ok("travel: TRAVEL_HOURS = 0 turns the line off", o.labor.tasks.length === 3 && o.calc.th === 2 && o.labor.good === 1.5 && t.esRates_().travel === 0);
+  store.TRAVEL_HOURS = "0.75";
+  ok("travel: another figure is taken from the script property", t.esRates_().travel === 0.75 && t.esParse_("toilet swap", "new").estimate.options[0].labor.tasks[3].hours === 0.75 && /Travel \(45 min per tech, per visit\)/.test(t.esParse_("toilet swap", "new").estimate.options[0].labor.tasks[3].task));
+  delete store.TRAVEL_HOURS;
+  const dig = t.esCalc_(Object.assign({ title: "T", supply: "GR" }, t.esPricingIn_({ labor: { mode: "hours", techs: 2, tasks: [{ task: "Dig", hours: 16 }] }, materials: [], equipment: [{ name: "Excavator", kind: "excavator", days: 1 }] })), R);
+  ok("excavator: $1,000 a day billed against $700 a day cost", dig.eq_sell === 100000 && dig.eq_cost === 70000);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

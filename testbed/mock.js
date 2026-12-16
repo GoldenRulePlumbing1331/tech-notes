@@ -124,11 +124,17 @@ const handlers = {
     }
     return { ok: false, error: "Unknown action." };
   },
-  estimate(p) {
+  estimate(p, state) {
     if (p.token !== GOOD) return { ok: false, error: "That access code isn’t valid." };
     if (p.tool === "history") return history(p);   // the Customer History page reads through the Estimate script
-    const STOP = { uuid: "m3", name: "1/2 x 3/8 Quarter Turn Angle Stop", price: 1850, cost: 760, uom: "each", part: "555111", category: "Valves / Stops" };
-    const WAX = { uuid: "m6", name: "Wax Ring w/ Horn", price: 900, cost: 310, uom: "each", part: "888001", category: "Toilet Parts" };
+    // Saving to HCP is off unless a check turns it on (state.hcpSave), the same as the real script's HCP_SAVE property.
+    const hcp = !!(state && state.hcpSave);
+    // Parts as the Weinstein cost list gives them (made up costs): product #, description, what we pay, how often we order it.
+    const STOP = { pn: "100008", name: "EVERFLOW 81512C-NL 1/2 PEX 3/8 OD COMP 1/4 TURN COMPACT ANGLE STOP LEAD FREE", cost: 620, unit: "ea", n: 28, last: "12/08", strong: true };
+    const STOP2 = { pn: "100009", name: "BRASSCRAFT OCR19X C 1/2X3/8OD COMPXCOMP CHROME PLATED ANGLE STOP LEAD FREE", cost: 1000, unit: "ea", n: 10, last: "11/20", strong: true };
+    const WAX = { pn: "100006", name: "MAINLINE ML11580 4X3 WAX RING", cost: 300, unit: "ea", n: 40, last: "12/10", strong: true };
+    const TOILET = { pn: "100017", name: "KOHLER 26077-0 THE COMPLETE SOLUTION TWO-PIECE ELONGATED CHAIR HEIGHT 1.28 GPF CHAIR-HEIGHT TOILET", cost: 20000, unit: "ea", n: 36, last: "12/01", strong: true };
+    const part = (c, said, name, list) => ({ said: said, name: name, qty: 1, unit: c.unit, pn: c.pn, book: c.name, cost: c.cost, src: "ws", n: c.n, last: c.last, allowance: false, candidates: list || [c] });
     const PEND = { id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", at: 1765116600000, when: "Mon Dec 7, 9:10 AM",
                    options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", needs: ["labor", "1 material"] }] };
     // an estimate started in HCP with nothing priced on it: listed from HCP, can be disregarded
@@ -138,30 +144,42 @@ const handlers = {
     const EST_HIT = { id: "est_7", number: "2301", status: "unscheduled", closed: false, created: "Dec 7, 2026", address: "40 Lake Rd, Exton, PA 19341", waiting: true,
                       customer: { id: "c9", display_name: "RoeJane", first_name: "Jane", last_name: "Roe", company: "", email: "", phones: [{ label: "Mobile", number: "6105559999", text: "(610) 555-9999" }], addresses: [{ id: "a9", type: "service", street: "40 Lake Rd", city: "Exton", state: "PA", zip: "19341", text: "40 Lake Rd, Exton, PA 19341" }] },
                       options: [{ name: "Hose Bib Replacement (GR Supplied)", total: 0, approval: "awaiting response" }] };
+    // The tax here (6.5%) is on purpose not the page's own default (6%): the checks then show the page prices with what the script sends.
+    const RATES = { labor_rate: 15000, labor_cost: 10000, floor: 0.3, tax: 0.065, markup: 0.25, markup_bid: 0.3, day_hours: 8, excavator_day: 100000, excavator_cost: 70000, rental_margin: 0.3, travel: 0.5 };
+    const TRAVEL = /with travel/.test(p.text || "");                // the script's own travel line, when a check asks for it
+    const COSTS = { parts: 1948, from: "2026-01-02", to: "2026-12-14" };
+    if (!hcp && /^(create|photo|priceit)$/.test(p.action)) return { ok: false, error: "Saving to Housecall Pro is switched off for now. Copy the write-up from this page instead." };
     switch (p.action) {
-      case "init": return { ok: true, who: "Kyle Hunt", me: "e1", employees: EMPS, today: TODAY, job_types: [{ id: "t1", name: "Service" }], business_units: [{ id: "b1", name: "Plumbing" }], usual_unit: { t1: "b1" }, price_book: true,
-                            rates: { labor_rate: 15000, labor_cost: 10000, floor: 0.3 }, pending: pendingList(), photos: true };
-      case "warm": return { ok: true, materials: 450 };
-      case "parse": return Object.assign(p.mode === "estimate" ? (p.estimate_number === "2301" ? { estimate_hit: EST_HIT } : { estimate_miss: p.estimate_number }) : {}, { ok: true, fields: p.mode === "estimate" ? {} : { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, matches: [],
-        estimate: { message: "", private_notes: "Flange looked rough." + ((p.photos || []).length ? "\nFrom the photos: Kohler K-3658" : ""), ai: true, photos_sent: (p.photos || []).length, photos_read: (p.photos || []).length > 0 && !/unreadable/.test(p.text), options: [{ title: "Kohler Highline Toilet Installation", supply: "GR",
+      case "init": return hcp ? { ok: true, who: "Kyle Hunt", me: "e1", employees: EMPS, today: TODAY, job_types: [{ id: "t1", name: "Service" }], business_units: [{ id: "b1", name: "Plumbing" }], usual_unit: { t1: "b1" }, price_book: true,
+                                  rates: RATES, pending: pendingList(), photos: true, hcp_save: true, costs: COSTS }
+                                : { ok: true, who: "Kyle Hunt", me: "", employees: [], today: TODAY, job_types: [], business_units: [], usual_unit: {}, price_book: true, rates: RATES, pending: [], photos: true, hcp_save: false, costs: COSTS };
+      case "warm": return { ok: true, materials: 1948 };
+      case "parse": return Object.assign(hcp && p.mode === "estimate" ? (p.estimate_number === "2301" ? { estimate_hit: EST_HIT } : { estimate_miss: p.estimate_number }) : {}, { ok: true, fields: hcp && p.mode === "estimate" ? {} : { first_name: "John", last_name: "Doe", street: "12 Main St", city: "West Chester", state: "PA" }, matches: [],
+        estimate: { message: "", private_notes: "Flange looked rough." + ((p.photos || []).length ? "\nFrom the photos: Kohler K-3658" : ""), seen: (p.photos || []).length && !/unreadable/.test(p.text) ? ["Kohler K-3658 tank label", "Galvanized stub at the stop, not mentioned"] : [],
+          ai: true, photos_sent: (p.photos || []).length, photos_read: (p.photos || []).length > 0 && !/unreadable/.test(p.text), options: [{ title: "Kohler Highline Toilet Installation", supply: "GR",
           description: "Golden Rule will remove the existing toilet and install a new Kohler Highline toilet. All connections are tested for leaks.",
           lines: ["Remove and dispose of existing toilet", "Install new wax ring and closet bolts", "Set new Kohler Highline toilet", "Test and cleanup"], condensed: "Remove existing toilet and install new Kohler Highline toilet.", conditions: "",
-          addons: ["Flange repair", "Angle stop replacement"], hours: 2, techs: 1, services: [{ uuid: "s1", name: "Toilet Installation (GR Supplied)", price: 62500, cost: 21000 }],
-          materials: [{ said: "wax ring", name: "wax ring", qty: 1, candidates: [WAX], book_ok: true }, { said: "a stop", name: "1/2 angle stop", qty: 1, candidates: [STOP, Object.assign({}, STOP, { uuid: "m4", name: "5/8 x 3/8 Quarter Turn Angle Stop", price: 1900, cost: 1800 })], book_ok: true },
-                      { said: "disposal", name: "garbage disposal 1/2 hp", qty: 1, candidates: [], book_ok: true }] }] } });
+          addons: ["Flange repair", "Angle stop replacement"], services: [{ uuid: "s1", name: "Toilet Installation (GR Supplied)", price: 62500, cost: 21000 }],
+          labor: { mode: "hours", techs: 1, visits: 1, flat: 0, cost: 0, service: "", good: TRAVEL ? 2 : 1.5, bad: TRAVEL ? 3.5 : 3, why: "flange repair", said: false,
+                   tasks: [{ task: "Remove and haul away the existing toilet", hours: 0.5 }, { task: "Set the new toilet, stop and supply", hours: 1 }, { task: "Test and clean up", hours: 0.5 }]
+                     .concat(TRAVEL ? [{ task: "Travel (30 min per tech, per visit)", hours: 0.5, travel: true }] : []) },
+          materials: [part(TOILET, "kohler highline", TOILET.name), part(WAX, "wax ring", "wax ring"), part(STOP, "a stop", "1/2 angle stop", [STOP, STOP2]),
+                      { said: "disposal", name: "garbage disposal 3/4 hp", qty: 1, unit: "ea", pn: "", book: "", cost: 23000, src: "est", n: 0, last: "", allowance: false, candidates: [] },
+                      { said: "", name: "Consumables and small fittings", qty: 1, unit: "ea", pn: "", book: "", cost: 1000, src: "est", n: 0, last: "", allowance: true }],
+          equipment: [], bid: false, open_items: ["Is the flange cast iron or PVC?"], swing: ["Priced on a sound flange", "A seized stop is extra"], code: [] }] } });
       case "estimates": return { ok: true, estimates: p.customer_id === "c9" ? [{ id: "est_55", number: "2255", created: "Dec 1", address: "40 Lake Rd, Exton, PA 19341", status: "unscheduled", options: [{ name: "Other job", total: 30000, approval: "awaiting response" }] }] : [] };
       case "estimate": return { ok: true, estimate: p.number === "2301" ? EST_HIT : null };
       case "price": return { ok: true, candidates: [] };
-      case "material": return { ok: true, candidates: /stop/.test(p.q) ? [STOP] : [] };
+      case "material": return { ok: true, candidates: /stop/.test(p.q) ? [STOP, STOP2] : /wax/.test(p.q) ? [WAX] : [] };
       case "rewrite": return { ok: true, option: Object.assign({}, p.option, { description: "Polished. " + p.option.description }) };
       case "photo": return p.estimate_id === "est_9" && p.option_id === "o9" && p.data ? { ok: true, name: "est2302_" + p.n + ".jpg" } : { ok: false, error: "bad photo" };
-      case "create": return { ok: true, estimate_id: "est_9", photo_option_id: "o9", estimate_number: "2302", message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $375.00 ($327.50 rounded up) so far (still needs 1 material)" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: pendingList() };
+      case "create": return { ok: true, estimate_id: "est_9", photo_option_id: "o9", estimate_number: "2302", message: p.estimate.priced ? "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): $975.00 ($898.00 built up), margin 30.4%" : "✅ Estimate 2302 drafted.\nDoeJohn — 12 Main St\nKohler Highline Toilet Installation (GR Supplied): write-up saved, no prices\nIt’s on the needs pricing list.\nThe office was emailed.", pending: pendingList() };
       case "pending": return { ok: true, pending: pendingList() };
       case "draft": return { ok: true, id: "est_7", number: "2301", customer: "DoeJohn", address: "12 Main St, West Chester, PA 19380", by: "Mike Smith", when: "Mon Dec 7, 9:10 AM", note: "Check the shutoff inside.", url: "https://pro.housecallpro.com/app/estimates/est_7",
-        options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", supply: "GR", total: 0, needs: ["labor", "1 material"], labor: { mode: "hours", techs: 1, hours: 1.5 },
+        options: [{ id: "o7", name: "Hose Bib Replacement (GR Supplied)", supply: "GR", total: 0, needs: ["labor", "1 material"], labor: { mode: "hours", techs: 1, visits: 1, tasks: [{ task: "Labor", hours: 1.5 }], good: 0, bad: 0, why: "", said: true }, equipment: [], bid: false, open_items: [], swing: [], code: [],
           lines: [{ id: "l1", name: "Hose Bib Replacement (GR Supplied)", description: "Replace the frost free hose bib on the back wall.\n\nRemove existing hose bib\nInstall new hose bib\nTest and cleanup", quantity: 1, unit_price: 0, unit_cost: 0 }],
-          materials: [{ said: "a stop", name: "1/2 angle stop", qty: 1, uuid: "", candidates: [STOP], book_ok: true }] }] };
-      case "priceit": estimateState.priced = true; return { ok: true, done: true, message: "✅ Prices saved on Estimate #2301.\nHose Bib Replacement (GR Supplied): $275.00 ($243.50 rounded up), margin 42.6%\nIt’s off the needs pricing list.", pending: pendingList() };
+          materials: [{ said: "a stop", name: "1/2 angle stop", qty: 1, unit: "ea", pn: "", book: "", cost: 0, src: "", candidates: [STOP, STOP2] }] }] };
+      case "priceit": estimateState.priced = true; return { ok: true, done: true, message: "✅ Prices saved on Estimate #2301.\nHose Bib Replacement (GR Supplied): $275.00 ($233.25 built up), margin 42.6%\nIt’s off the needs pricing list.", pending: pendingList() };
       case "dismiss": if (p.estimate_id === "csr_h1") estimateState.skipped = true; else estimateState.priced = true; return { ok: true, pending: pendingList() };
     }
     return { ok: false, error: "Unknown action." };
@@ -207,7 +225,8 @@ const handlers = {
 };
 
 /** Installs the route on a Playwright page. `state.online` false → every Apps Script call fails like no signal;
- *  `state.delay` (ms) → every call answers that late. */
+ *  `state.delay` (ms) → every call answers that late; `state.hcpSave` true → the Estimate script answers as it does
+ *  with saving to Housecall Pro switched on (off is how it runs for now). */
 async function install(page, configJsPath, state, log) {
   const byUrl = endpointKeys(configJsPath);
   await page.route("https://script.google.com/**", async route => {
@@ -221,7 +240,7 @@ async function install(page, configJsPath, state, log) {
     const h = handlers[key];
     if (!h) return route.fulfill({ status: 404, body: "no such endpoint" });
     if (state.delay) await new Promise(r => setTimeout(r, state.delay));   // a slow server, to check what shows before it answers
-    const out = h(p);
+    const out = h(p, state);
     if (key === "notes") return route.fulfill({ status: 200, contentType: "text/plain", body: out.text });
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(out) });
   });
