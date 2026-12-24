@@ -9,6 +9,6 @@ Runs the tech-notes pages under Playwright against a mock of the seven Apps Scri
     node tech-codes.js ..    # access codes: a new tech gets the same code from every script's generateTechCodes(): 13 checks
     node voice-server.js .. # Job Clock script: AI tidy-up of talked notes and spoken line-item matching, AI reply canned: 12 checks
     node shots.js .. out    # one full-page screenshot per page (for before/after comparison)
-    node views.js .. out    # Board's job sheet (Technician's notes, talked private notes, spoken line items, changing and deleting lines, screen kept awake), Unassigned list, Timeline and Map views: 83 checks; screenshots in out/
+    node views.js .. out    # Board's job sheet (Technician's notes, talked private notes, spoken line items, changing and deleting lines, screen kept awake), Unassigned list, Timeline and Map views, and Customer History's mic (stays on through pauses until tapped again): 93 checks; screenshots in out/
 
 Needs Node with `playwright` and its Chromium. `..` is the repo folder.

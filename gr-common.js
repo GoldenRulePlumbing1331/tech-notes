@@ -6,7 +6,7 @@
  *     phone saved from its last successful init, and a "No signal" strip shows at the top.
  *   • GR.listen(): tap-to-talk (one phrase at a time, restarted while the button is on — Chrome on Android repeats
  *     words in continuous mode). Chrome's voice typing needs a connection; offline it says to use the keyboard mic.
- *     The screen is kept awake while it listens (where the phone allows it).
+ *     The screen is kept awake while it listens (where the phone allows it). untilTap: a pause doesn't end it.
  *   • GR.draft(): keeps what was dictated/typed on the phone until it's used, so nothing is lost without signal.
  *   • registers the service worker (sw.js) so every page opens offline after its first visit, and at once from the saved copy.
  * Load order on a page: config.js → gr-common.js → the page's own script. */
@@ -193,7 +193,10 @@ window.GR = (function () {
     } catch (e) { wakeAsking = false; }
   }
   function wakeOff() { var w = wake; wake = null; if (w) { try { var r = w.release(); if (r && r.catch) r.catch(function () {}); } catch (e) {} } }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && active) wakeOn(); });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && active) wakeOn();
+    if (document.hidden && active && active.hold) stopAll();   // an until-tapped mic doesn't keep going behind a locked phone or another app
+  });
   /** Stop listening; if cb is given, call it once the last phrase has been written in. */
   function stopAll(cb) {
     if (!active) { if (cb) cb(); return; }
@@ -204,20 +207,24 @@ window.GR = (function () {
   /**
    * opts: base() → text already in the box; onText(base, finalText, interimText); label(on); done(); onError(text, kind);
    *       continuous (default true: keep listening phrase after phrase until tapped again or 20 s of silence)
+   *       untilTap (true: a pause doesn't end it — it listens until the button is tapped again. Only a forgotten mic is
+   *                 switched off: 2 minutes with nothing heard, or the page going out of sight)
    */
   function listen(btn, opts) {
     if (!SR) return;
     if (active && active.btn === btn) { stopAll(); return; }
     stopAll();
-    var state = { btn: btn, keep: opts.continuous !== false, rec: null, lastHeard: Date.now(), after: [] };
+    var hold = opts.untilTap === true;
+    var state = { btn: btn, keep: hold || opts.continuous !== false, hold: hold, idleMs: hold ? 120000 : 20000, rec: null, lastHeard: Date.now(), after: [], quick: 0 };
     var base = opts.base ? opts.base() : "";
     function begin() {
       var rec = new SR();
       rec.lang = "en-US"; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 1;
       state.rec = rec;
+      var started = Date.now(), got = false;
       rec.onresult = function (ev) {
         var r = ev.results[ev.results.length - 1], text = r[0].transcript.trim();   // newest result only; Android resends earlier partials
-        state.lastHeard = Date.now();
+        state.lastHeard = Date.now(); got = true;
         opts.onText(base, r.isFinal ? text + " " : "", r.isFinal ? "" : text);
       };
       rec.onerror = function (ev) {
@@ -227,12 +234,23 @@ window.GR = (function () {
       };
       rec.onend = function () {
         base = opts.base ? opts.base() : base;
-        var idle = Date.now() - state.lastHeard > 20000;
-        if (state.keep && !idle && active === state) { try { begin(); } catch (e) { finish(); } } else finish();
+        var idle = Date.now() - state.lastHeard > state.idleMs;
+        if (!state.keep || idle || active !== state) { finish(); return; }
+        if (!state.hold) { try { begin(); } catch (e) { finish(); } return; }
+        // Until-tapped: the phone ends each phrase on a pause, so start the next one. A mic that keeps ending the moment
+        // it starts (the phone won't give it) is not retried forever.
+        state.quick = (!got && Date.now() - started < 500) ? state.quick + 1 : 0;
+        if (state.quick >= 6) { finish(); return; }
+        if (!state.quick) { try { begin(); } catch (e) { finish(); } return; }
+        setTimeout(function () {
+          if (state.keep && active === state) { try { begin(); } catch (e) { finish(); } } else finish();
+        }, 300);
       };
       rec.start();
     }
     function finish() {
+      if (state.ended) return;
+      state.ended = true;
       btn.classList.remove("rec");
       if (opts.label) opts.label(false);
       if (active === state) active = null;

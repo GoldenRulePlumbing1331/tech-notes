@@ -57,7 +57,7 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
     await page.addInitScript(() => {
       window.__say = ""; window.__wake = { req: 0, rel: 0 };
       class FakeSR {
-        start() { const me = this; setTimeout(() => { if (me.stopped || !window.__say) return; const t = window.__say; window.__say = ""; const r = [{ transcript: t }]; r.isFinal = true; if (me.onresult) me.onresult({ results: [r] }); if (me.onend) me.onend(); }, 30); }
+        start() { const me = this; window.__sr = me; setTimeout(() => { if (me.stopped || !window.__say) return; const t = window.__say; window.__say = ""; const r = [{ transcript: t }]; r.isFinal = true; if (me.onresult) me.onresult({ results: [r] }); if (me.onend) me.onend(); }, 30); }
         stop() { this.stopped = true; setTimeout(() => { if (this.onend) this.onend(); }, 10); }
       }
       window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;
@@ -300,6 +300,44 @@ process.on("unhandledRejection", e => { console.log(results.join("\n")); console
   ok("desktop map: list beside the map", await page.evaluate(() => { const a = document.querySelector("#map").getBoundingClientRect(), b = document.querySelector("#mapSide").getBoundingClientRect(); return b.left >= a.right - 1 && a.width > 600; }));
   await shot(page, "map-desktop.png");
   ok("no script errors (desktop)", errs.length === 0, errs.join(" | "));
+
+  await ctx.close();
+
+  // ---------- Customer History: the mic stays on through pauses until it's tapped again ----------
+  ({ ctx, page, errs } = await open({ width: 412, height: 915 }));
+  const asked = [];
+  page.on("request", r => { try { const p = JSON.parse(r.postData() || "{}"); if (p.tool === "history" && p.action) asked.push(p); } catch (e) {} });
+  const pause = () => page.evaluate(() => { const r = window.__sr; if (r && r.onend) r.onend(); });   // the phone ends a phrase when it hears a pause
+  const recOn = () => page.evaluate(() => document.getElementById("mic").classList.contains("rec"));
+  const searches = () => asked.filter(p => p.action === "search");
+  await page.goto(U("history.html")); await page.waitForTimeout(700);
+  await page.fill("#q", "left over from before");
+  await page.evaluate(() => { window.__wake = { req: 0, rel: 0 }; window.__say = "John"; });
+  await page.click("#mic"); await page.waitForTimeout(250);
+  ok("history mic: what's said replaces what was in the box, and it keeps listening", (await page.inputValue("#q")) === "John" && await recOn() && /tap the microphone again/.test(await page.textContent("#findMsg")) && searches().length === 0, await page.inputValue("#q"));
+  await pause(); await page.waitForTimeout(500); await pause(); await page.waitForTimeout(500);
+  ok("history mic: pauses don't end it or start the lookup", await recOn() && searches().length === 0 && (await page.inputValue("#q")) === "John");
+  await page.evaluate(() => { window.__say = "Doe"; }); await pause(); await page.waitForTimeout(600);
+  ok("history mic: what's said after a pause is added on", (await page.inputValue("#q")) === "John Doe" && await recOn() && searches().length === 0, await page.inputValue("#q"));
+  ok("history mic: screen kept awake the whole time", (await page.evaluate(() => window.__wake.req)) === 1 && (await page.evaluate(() => window.__wake.rel)) === 0);
+  await shot(page, "history-listening.png");
+  await page.click("#mic"); await page.waitForTimeout(600);
+  ok("history mic: tapping it again stops and looks it up", !(await recOn()) && searches().length === 1 && searches()[0].q === "John Doe" && (await page.locator("#matchList .match").count()) === 2 && (await page.evaluate(() => window.__wake.rel)) === 1, JSON.stringify(searches()));
+  await page.evaluate(() => { window.__say = "Jane"; }); await page.click("#mic"); await page.waitForTimeout(250);
+  await page.locator("#matchList .match").first().click(); await page.waitForTimeout(600);
+  ok("history mic: opening a customer while it listens turns it off without another lookup", !(await recOn()) && searches().length === 1 && await page.locator("#cust").isVisible());
+  await page.click("#back"); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__say = "Doe"; }); await page.click("#mic"); await page.waitForTimeout(250);
+  await page.clock.setFixedTime(new Date(new Date(T + "T10:30:00-05:00").getTime() + 121000)); await pause(); await page.waitForTimeout(500);
+  ok("history mic: a forgotten mic switches off after 2 minutes of nothing heard", !(await recOn()) && (await page.evaluate(() => window.__wake.rel)) === 3 && searches().length === 2 && searches()[1].q === "Doe", JSON.stringify(searches().map(p => p.q)));
+  await page.clock.setFixedTime(new Date(T + "T10:30:00-05:00"));
+  await page.click("#mic"); await page.waitForTimeout(150);
+  for (let i = 0; i < 6; i++) { await pause(); await page.waitForTimeout(400); }
+  ok("history mic: a mic the phone keeps cutting off straight away is not retried forever", !(await recOn()) && (await page.textContent("#findMsg")).trim() === "" && searches().length === 2);
+  await page.evaluate(() => { window.__say = "6105551212"; }); await page.click("#mic"); await page.waitForTimeout(250);
+  await page.click("#go"); await page.waitForTimeout(700);
+  ok("history mic: Look up while it listens stops it and searches once", !(await recOn()) && searches().length === 3 && searches()[2].q === "6105551212" && await page.locator("#cust").isVisible(), JSON.stringify(searches().map(p => p.q)));
+  ok("no script errors (history mic)", errs.length === 0, errs.join(" | "));
 
   await browser.close(); srv.kill();
   console.log(results.join("\n"));

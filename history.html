@@ -217,15 +217,24 @@
 
   // ---------- step 1: search ----------
   if (!GR.speech) show($("mic"), false);
+  // The mic stays on through pauses until it's tapped again (the screen stays awake with it), then looks up what was said.
+  var LISTENING = "🎤 Listening… tap the microphone again when you're done.", micLookup = true;
   $("mic").onclick = function () {
-    var heard = false;
+    var heard = false, fresh = true;   // a new tap starts a new search: what's said replaces what was in the box
+    micLookup = true;
     GR.listen($("mic"), {
-      continuous: false,
-      onText: function (b, fin, interim) { heard = true; $("q").value = (fin + interim).trim(); },
+      untilTap: true,
+      base: function () { if (fresh) return ""; var v = $("q").value.trim(); return v ? v + " " : ""; },
+      onText: function (base, fin, interim) { heard = true; fresh = false; $("q").value = (base + fin + interim).replace(/\s+/g, " ").trim(); },
+      label: function (on) {
+        $("mic").setAttribute("aria-label", on ? "Stop listening and look it up" : "Say it");
+        if (on) say("findMsg", LISTENING, "busy"); else if ($("findMsg").textContent === LISTENING) say("findMsg", "");
+      },
       onError: function (text, kind) { say("findMsg", text, kind); },
-      done: function () { if (heard && $("q").value.trim()) search(); }   // said it → look it up, no second tap
+      done: function () { if (micLookup && heard && $("q").value.trim()) search(); }   // tapped again → look it up, no extra tap
     });
   };
+  function micOff() { micLookup = false; GR.stopAll(); }   // leaving the search: stop listening without starting a lookup
   $("go").onclick = function () { GR.stopAll(search); };
   $("q").onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); $("q").blur(); GR.stopAll(search); } };
 
@@ -287,6 +296,7 @@
     window.scrollTo(0, 0);
   }
   function openCustomer(id, name) {
+    micOff();
     var mine = ++S.load, old = saved().filter(function (x) { return x.id === id; })[0];
     S.cust = id; S.addr = ""; S.text = ""; S.shown = PAGE; S.open = {}; S.detail = {}; S.optLines = {}; $("filter").value = "";
     if (!S.pushed) { try { history.pushState({ gr: "cust" }, ""); S.pushed = true; } catch (e) {} }
