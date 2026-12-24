@@ -467,6 +467,11 @@ or address → pick the customer → everything HCP has on them, read-only:
 - The last 6 customers looked up are kept on the phone ("Looked up on this phone") and open with no signal, marked
   with when they were saved. The phone's back button goes back to the search. `history.html?q=6105551212` opens
   straight to a search (one match opens the customer).
+- **The mic stays on until it's tapped again** (2026-12-24). It used to stop and search at the first pause. Now a pause
+  doesn't end it: tap the mic, say the name / number / address with as many pauses as needed, tap the mic again (or
+  Look up) and it searches. The screen is kept awake the whole time it listens. Only a forgotten mic is switched off:
+  2 minutes with nothing heard, or the phone locked / another app opened. It's `untilTap: true` on `GR.listen()` in
+  gr-common.js; the other pages' mics are unchanged. Checks: the "history mic" part of `node views.js ..`.
 
 **Backend**: no new Apps Script project. The page reads through **HCP Estimate** (`hcp_estimate.gs`, same HCP key,
 access codes and `/exec` URL — `config.js` is unchanged) and sends `tool: "history"` with every call; actions
